@@ -188,7 +188,7 @@ function replacePart(np) {
 function rulesHtml(sc) {
   return `<details class="rules"><summary>How scoring works${sc.draft ? " (draft rules)" : ""}</summary><ul>
     <li>You get <b>${sc.max_attempts} tries</b> per question. Each wrong try takes off <b>${sc.wrong_pct}%</b> of that question.</li>
-    <li>Hints: ${sc.hint_costs.map((c, i) => `Hint ${i + 1} costs <b>${c}%</b>`).join(", ")}. Only your biggest hint counts. They don't add up.</li>
+    <li>Hints: ${sc.hint_costs.map((c, i) => +c ? `Hint ${i + 1} costs <b>${c}%</b>` : `Hint ${i + 1} is <b>free</b>`).join(", ")}. Only your biggest hint counts. They don't add up.</li>
     <li>If you get it right, you always keep at least <b>${sc.floor_pct}%</b> of the question.</li>
     <li>If you run out of tries, the question scores 0 and you'll see the answer and an explanation.</li>
     <li>Late work loses <b>${sc.late_pct_per_day}%</b> per school day.</li>
@@ -254,12 +254,12 @@ function renderPart(p) {
     <div class="answer">${EOC.renderInput(p, state.pending, state.pick[p.id], locked)}</div>
     ${(p.hints || []).map((h, i) => `<div class="hint"><b>Hint ${i + 1}:</b> ${h}</div>`).join("")}
     ${state.confirm === p.id ? `<div class="confirm">
-        <span>Hint ${next} costs ${p.hint_costs[next - 1]}% of this question${p.hint_tier ? ` (it replaces your Hint ${p.hint_tier} cost, not adds to it)` : ""}. The most you could earn drops to <b>${maxPct(p, sc, next)}%</b>. Show it?</span>
+        <span>Hint ${next} costs ${p.hint_costs[next - 1]}% of this question${p.hint_tier && +p.hint_costs[p.hint_tier - 1] ? ` (it replaces your Hint ${p.hint_tier} cost, not adds to it)` : ""}. The most you could earn drops to <b>${maxPct(p, sc, next)}%</b>. Show it?</span>
         <button class="yes" data-act="hint-yes">Show hint ${next}</button><button class="no" data-act="hint-no">Cancel</button></div>` : ""}
     ${!locked ? `<div class="actions">
         <button class="check" data-act="check">Check</button>
         <span class="tries">Tries left: ${Array.from({ length: p.max_attempts }, (_, i) => `<i class="${i < p.wrong ? "used" : ""}"></i>`).join("")}</span>
-        ${showHint ? `<button class="hintbtn" data-act="hint">💡 Hint ${next} (−${p.hint_costs[next - 1]}%)</button>` : ""}
+        ${showHint ? `<button class="hintbtn" data-act="hint">💡 Hint ${next} (${+p.hint_costs[next - 1] ? "−" + p.hint_costs[next - 1] + "%" : "free"})</button>` : ""}
         <span class="maxpct">Most you can earn now: ${maxPct(p, sc)}% · ${fmt(p.points)} pts</span></div>` : ""}
     ${fbHtml}
   </div>`;
@@ -316,7 +316,7 @@ function wire() {
     el.querySelectorAll("[data-act]").forEach(b => b.onclick = () => {
       const act = b.dataset.act;
       if (act === "check") check(pid);
-      if (act === "hint") { state.confirm = pid; rerenderPart(pid); }
+      if (act === "hint") { const fp = findPart(pid); if (!+fp.hint_costs[fp.hint_tier]) return takeHint(pid); state.confirm = pid; rerenderPart(pid); }
       if (act === "hint-no") { state.confirm = null; rerenderPart(pid); }
       if (act === "hint-yes") takeHint(pid);
     });
