@@ -146,7 +146,7 @@ const qLabel = p => `${setTitle(p.set)} #${p.n}${p.label || ""}`;
 function render() {
   const tabs = [["grades", "Gradebook"], ["insights", "Insights"], ["roster", "Classes & PINs"], ["schedule", "Due dates"], ["export", "Export to Canvas"], ["key", "Answer key"]];
   if (D().me.is_admin) tabs.push(["admin", "Admin"]);
-  tabs.push(["account", "👤 " + D().me.name.split(" ")[0]]);
+  tabs.push(["account", "👤 " + D().me.name]);
   nav.innerHTML = tabs.map(([k, l]) => `<button class="${S.tab === k ? "on" : ""}" data-t="${k}">${esc(l)}</button>`).join("") + `<button class="hbtn" id="preview">👁 Preview as student</button>`;
   nav.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { S.tab = b.dataset.t; render(); });
   document.getElementById("preview").onclick = preview;
