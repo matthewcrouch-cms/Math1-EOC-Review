@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Math 1 EOC Review: Overview for Teachers</title>
+<style>
+  :root{
+    --blue:#4B9CD3; --blue-dk:#1F6FA8; --blue-lt:#EAF4FB; --orange:#F56600; --orange-lt:#FFF1E6;
+    --ink:#1B2733; --muted:#5B6B7A; --line:#DCE6EE; --bg:#F5F8FB; --card:#fff;
+    --good:#1E8E3E; --good-lt:#E7F5EB; --purple:#5B3FA0; --purple-lt:#F1ECFB;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:17px;line-height:1.55}
+  header{background:var(--blue);color:#fff;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:4px solid var(--orange);flex-wrap:wrap}
+  header .brand{font-weight:800;font-size:1.15rem}
+  header .brand small{font-weight:600;opacity:.85;margin-left:6px}
+  header nav{display:flex;gap:8px;flex-wrap:wrap}
+  header a{color:#fff;font-weight:700;text-decoration:none;border:1.5px solid rgba(255,255,255,.7);border-radius:9px;padding:6px 12px;white-space:nowrap}
+  main{max-width:860px;margin:0 auto;padding:28px 16px 60px}
+  h1{font-size:1.9rem;margin:0 0 6px;line-height:1.2}
+  .lead{color:var(--muted);margin:0 0 22px;font-size:1.05rem}
+  .start{background:var(--card);border:2px solid var(--blue);border-radius:14px;padding:14px 18px;margin-bottom:22px;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;align-items:baseline}
+  .start b{white-space:nowrap}
+  .start a{font-weight:800;color:var(--blue-dk);text-decoration:none;word-break:break-all}
+  .toc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-bottom:30px}
+  .toc ol{margin:6px 0 0;padding-left:22px;columns:2;column-gap:28px}
+  .toc a{color:var(--blue-dk);text-decoration:none;font-weight:600}
+  section{margin:0 0 44px;scroll-margin-top:16px}
+  h2{font-size:1.4rem;margin:0 0 12px;display:flex;align-items:center;gap:10px}
+  h2 .n{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--orange);color:#fff;font-size:1rem;flex:none}
+  h2 .tag{font-size:.78rem;font-weight:700;border-radius:99px;padding:2px 10px;background:var(--good-lt);color:var(--good)}
+  h2 .tag.plan{background:var(--purple-lt);color:var(--purple)}
+  h3{font-size:1.08rem;margin:22px 0 6px}
+  p{margin:0 0 10px}
+  ol,ul{margin:0 0 12px;padding-left:24px} li{margin:4px 0}
+  figure{margin:12px 0 18px}
+  figure img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 10px rgba(27,39,51,.07);background:#fff}
+  figure.small img{max-width:600px}
+  figcaption{color:var(--muted);font-size:.92rem;margin-top:6px}
+  .tip,.warn,.good,.plan{border-radius:12px;padding:12px 16px;margin:12px 0}
+  .tip{background:var(--blue-lt);border-left:5px solid var(--blue)}
+  .warn{background:var(--orange-lt);border-left:5px solid var(--orange)}
+  .good{background:var(--good-lt);border-left:5px solid var(--good)}
+  .plan{background:var(--purple-lt);border-left:5px solid var(--purple)}
+  table{border-collapse:collapse;width:100%;background:var(--card);border:1px solid var(--line);margin:8px 0 14px}
+  th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{background:var(--blue-lt);font-size:.95rem}
+  tr:last-child td{border-bottom:none}
+  .flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 14px}
+  .flow span{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 12px;font-weight:600;font-size:.95rem}
+  .flow i{color:var(--orange);font-style:normal;font-weight:800}
+  .dec{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin:12px 0}
+  .dec h3{margin:0 0 6px;display:flex;gap:10px;align-items:baseline}
+  .dec h3 .q{color:var(--orange);font-weight:800}
+  .dec p:last-child{margin-bottom:0}
+  .dec .now{color:var(--muted);font-size:.95rem}
+  footer{color:var(--muted);text-align:center;font-size:.9rem;padding:10px 16px 30px}
+  @media (max-width:640px){ h1{font-size:1.5rem} .toc ol{columns:1} th,td{padding:8px} .start{grid-template-columns:1fr} }
+  @media print{ header nav,.toc{display:none} body{background:#fff} section{break-inside:avoid-page} figure img{box-shadow:none} }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">BR: Math 1 <small>EOC Review · Overview</small></div>
+  <nav><a href="./">Student site →</a><a href="teacher.html">Teacher dashboard →</a></nav>
+</header>
+<main>
+  <h1>Math 1 EOC Review: what it is and how it works</h1>
+  <p class="lead">One site for our whole department's EOC review in January: nightly homework, a spinner-driven in-class review of the released EOC, and (coming) data-driven warm-ups. Here's what's built, how to get your classes going, and the decisions we still need to make together.</p>
+
+  <div class="start">
+    <b>Students go to:</b> <a href="https://matthewcrouch-cms.github.io/Math1-EOC-Review/">matthewcrouch-cms.github.io/Math1-EOC-Review</a>
+    <b>Teachers go to:</b> <a href="https://matthewcrouch-cms.github.io/Math1-EOC-Review/teacher.html">matthewcrouch-cms.github.io/Math1-EOC-Review/teacher.html</a>
+  </div>
+
+  <nav class="toc"><b>On this page</b>
+    <ol>
+      <li><a href="#big">The big picture</a></li>
+      <li><a href="#hw">Homework</a></li>
+      <li><a href="#review">In-Class Review</a></li>
+      <li><a href="#warm">Warm-Ups (planned)</a></li>
+      <li><a href="#dash">Your teacher dashboard</a></li>
+      <li><a href="#start">Getting your classes set up</a></li>
+      <li><a href="#decide">Decisions we need to make</a></li>
+    </ol>
+  </nav>
+
+  <section id="big">
+    <h2><span class="n">1</span>The big picture</h2>
+    <p>Students log in the same way they do for the bathroom pass app: pick their teacher, their class, their name, and type the <b>same 4-digit PIN</b>. Once in, they see three tabs:</p>
+    <table>
+      <tr><th style="width:30%">Tab</th><th>What happens there</th><th style="width:16%">Status</th></tr>
+      <tr><td>☀️ <b>Warm-Ups</b></td><td>Two short questions at the start of class, picked from <i>your</i> class's most-missed homework skills.</td><td>Planned</td></tr>
+      <tr><td>🎡 <b>In-Class Review</b></td><td>You spin for a student and a released EOC question. Everyone answers on their own device; you reveal the answer when ready.</td><td><b style="color:var(--good)">Ready</b></td></tr>
+      <tr><td>📝 <b>Homework</b></td><td>Seven nights of EOC-style practice with hints, instant feedback, and review topics.</td><td><b style="color:var(--good)">Ready</b></td></tr>
+    </table>
+    <figure class="small"><img src="img/overview/hw-list.webp" alt="Student page with Warm-Ups, In-Class Review, and Homework tabs" loading="lazy">
+      <figcaption>What a student sees after logging in.</figcaption></figure>
+    <div class="tip">Answer keys live only in the database, never on the public site. Grading happens on the server, so students can't find the answers in the page source.</div>
+  </section>
+
+  <section id="hw">
+    <h2><span class="n">2</span>Homework <span class="tag">Built</span></h2>
+    <p><b>Seven nights</b>, starting <b>Monday 1/4/27</b>. Each night pairs two homework sets (about 20 questions) and is worth 100 points. Most nights include a <b>No calculator</b> set (Desmos is locked) to practice for the first 19 questions of the EOC, plus a <b>Calculator</b> set with the NC testing version of Desmos built in.</p>
+    <table>
+      <tr><th>Night</th><th>Assigned</th><th>Sets</th></tr>
+      <tr><td>1</td><td>Mon 1/4</td><td>HW 1 (no calc) + HW 2</td></tr>
+      <tr><td>2</td><td>Tue 1/5</td><td>HW 3 + HW 4</td></tr>
+      <tr><td>3</td><td>Wed 1/6</td><td>HW 5 (no calc) + HW 6</td></tr>
+      <tr><td>4</td><td>Thu 1/7</td><td>HW 8 (no calc) + HW 7</td></tr>
+      <tr><td>5</td><td>Fri 1/8</td><td>HW 10 (no calc) + HW 9</td></tr>
+      <tr><td>6</td><td>Mon 1/11</td><td>HW 11 + HW 12</td></tr>
+      <tr><td>7</td><td>Tue 1/12</td><td>HW 13 + HW 14</td></tr>
+    </table>
+    <p>Each night opens at 7:00 AM and is due the next school day at 7:30 AM. These are the department defaults; <b>you can change the dates for your own classes</b> and give individual students extensions.</p>
+    <figure><img src="img/overview/hw-question.webp" alt="A homework question with a dot plot, Desmos button, answer choices, and Hint 1 showing" loading="lazy">
+      <figcaption>A homework question. Students check their answer and get instant feedback. Hint 1 is free; the next hint costs a little.</figcaption></figure>
+    <ul>
+      <li><b>Hints:</b> Hint 1 is free. Later hints take a small amount off that question.</li>
+      <li><b>Review topics:</b> the 📘 button opens short refreshers with worked examples, written so they don't give away the homework answers.</li>
+      <li><b>EOC prep:</b> "What to expect on the EOC" and "Test strategies" are one click away.</li>
+      <li><b>Gridded answers</b> accept numbers, −, . and / only, just like the real test.</li>
+    </ul>
+    <div class="warn"><b>Scoring is still a draft.</b> The point rules (tries, hint costs, late penalty) are placeholders until we agree on them. See <a href="#decide">Decisions</a>.</div>
+  </section>
+
+  <section id="review">
+    <h2><span class="n">3</span>In-Class Review <span class="tag">Built</span></h2>
+    <p>This is a class review of the <b>50 released NC Math 1 EOC questions</b>. Each question has been rebuilt as clean, readable text (not screenshots), and the drag-and-drop items really drag and drop.</p>
+    <div class="flow"><span>🎡 Spin</span><i>→</i><span>Everyone answers</span><i>→</i><span>Submit</span><i>→</i><span>👁 You reveal</span><i>→</i><span>Discuss</span><i>→</i><span>✅ Done</span></div>
+
+    <h3>1. Spin for a student and a question</h3>
+    <p>The spinner is <b>only on your dashboard</b>. It picks a random student and a random question. Once used, both leave the wheel until everyone has had a turn and all 50 questions are done. If a student is absent, click <b>Put back student</b>. Progress carries over from day to day.</p>
+    <figure><img src="img/overview/spinner.webp" alt="Two spinner wheels, one of student names and one of question numbers" loading="lazy">
+      <figcaption>You can also click any question number below the wheels to show it without spinning.</figcaption></figure>
+
+    <h3>2. The question appears on your screen and theirs</h3>
+    <p>Your projected view has a toolbar like Present Mode in the AP Stats platform: <b>pen, marker, eraser, laser pointer, undo, clear</b>, plus text size and full screen. Calculator-active questions get a <b>Desmos</b> button (NC testing version). Calculator-inactive questions show a notice instead.</p>
+    <figure><img src="img/overview/presenter.webp" alt="Teacher presenter view with annotation toolbar and Done, Put back, Reveal answer, Desmos, and View original buttons" loading="lazy">
+      <figcaption>Your view. "View original" shows the question exactly as it appears in the released test PDF. Only you see that button.</figcaption></figure>
+
+    <h3>3. Students work and submit</h3>
+    <p>On their own device, every student sees the same question. On multiple-choice questions they can <b>cross out</b> choices they've ruled out. They <b>submit when they're done</b> and can change their answer until you reveal.</p>
+    <figure><img src="img/overview/student-mc.webp" alt="Student view of a multiple-choice question with two choices crossed out and one selected" loading="lazy">
+      <figcaption>A student has crossed out A and D and picked C.</figcaption></figure>
+    <figure><img src="img/overview/student-dd.webp" alt="A drag-and-drop item with equation tiles being placed into columns" loading="lazy">
+      <figcaption>Drag-and-drop items work by dragging, or by tapping a tile and then a box.</figcaption></figure>
+
+    <h3>4. You reveal, then see how the class did</h3>
+    <p>Before you reveal, you only see <b>how many</b> have submitted, not what they picked, so the count can't sway anyone. After you click <b>Reveal answer</b>, you see the correct answer, the standard, and how the class's answers split.</p>
+    <figure><img src="img/overview/teacher-reveal.webp" alt="After reveal: 6 of 7 submitted, Answer C, 67% correct, bar chart of answer choices" loading="lazy">
+      <figcaption>Only you see the answer breakdown, and only after the reveal.</figcaption></figure>
+
+    <h3>5. Students see their result and rate their confidence</h3>
+    <p>Students find out if they got it only after your reveal. Each finished question goes into their <b>confidence tracker</b>, where they rate how they felt (😟 to 😎). The ones they mark low make a personal study list for the EOC.</p>
+    <figure><img src="img/overview/student-result.webp" alt="Student sees You got it and a confidence tracker with finished question numbers" loading="lazy"></figure>
+  </section>
+
+  <section id="warm">
+    <h2><span class="n">4</span>Warm-Ups <span class="tag plan">Planned, not built</span></h2>
+    <div class="plan">This part is an idea for us to shape together. <b>No warm-up questions have been written yet.</b></div>
+    <ol>
+      <li>The platform finds <b>your class's</b> most-missed homework questions from the night before.</li>
+      <li>You go over one of them with the class.</li>
+      <li>Students do a <b>new version of the same skill</b> as a warm-up, about 2 per class.</li>
+      <li>Like In-Class Review, students don't see right or wrong until you reveal.</li>
+      <li>You (and only you) see who <b>improved, held, slipped, or is still stuck</b> from homework to warm-up.</li>
+    </ol>
+    <p>Because it's based on each class's own data, your warm-ups may be different from your colleagues' on the same day.</p>
+  </section>
+
+  <section id="dash">
+    <h2><span class="n">5</span>Your teacher dashboard</h2>
+    <table>
+      <tr><th style="width:30%">Tab</th><th>What it's for</th></tr>
+      <tr><td><b>Gradebook</b></td><td>Scores out of 100 for each night, updating live. Click a score for question-by-question detail, an extension, or to reset a student's work.</td></tr>
+      <tr><td><b>🎡 In-Class Review</b></td><td>The spinner and presenter described above.</td></tr>
+      <tr><td><b>Insights</b></td><td>Most-missed questions and topic mastery for your classes.</td></tr>
+      <tr><td><b>Classes &amp; PINs</b></td><td>Add classes and paste in rosters with students' existing PINs.</td></tr>
+      <tr><td><b>Due dates</b></td><td>Change open, due, and close dates for your own classes.</td></tr>
+      <tr><td><b>Export to Canvas</b></td><td>Download scores in a format Canvas can import.</td></tr>
+      <tr><td><b>Answer key</b></td><td>Every question with its answer, for checking work or planning.</td></tr>
+      <tr><td><b>👁 Preview as student</b></td><td>See the student site through a hidden test student.</td></tr>
+    </table>
+    <figure><img src="img/overview/gradebook.webp" alt="Gradebook with seven nights and student scores" loading="lazy"></figure>
+  </section>
+
+  <section id="start">
+    <h2><span class="n">6</span>Getting your classes set up</h2>
+    <ol>
+      <li><b>Get an account.</b> Mr. Crouch adds you on the Admin tab and sends you a temporary password.</li>
+      <li><b>Log in</b> at the teacher link above, then click your name (top right) to <b>change your password</b>.</li>
+      <li>On <b>Classes &amp; PINs</b>, type a class name (like "Block 2") and click <b>Add class</b>.</li>
+      <li><b>Paste your roster</b>, one student per line as <code>Last, First, PIN</code>. Use the same PINs students use for the bathroom pass app so they only have one to remember. Check the preview, then click <b>Add students</b>.</li>
+      <li>Look over <b>Due dates</b> and change anything that doesn't fit your schedule.</li>
+      <li>Click <b>👁 Preview as student</b> to try the student side yourself.</li>
+    </ol>
+    <figure><img src="img/overview/classes.webp" alt="The Add students box on the Classes and PINs tab" loading="lazy">
+      <figcaption>Students without a PIN get a random one. Pasting a student who's already there just updates their PIN.</figcaption></figure>
+    <div class="tip">Students log in at the student link. Post it in Canvas or put it on the board; the site works on Chromebooks and phones.</div>
+  </section>
+
+  <section id="decide">
+    <h2><span class="n">7</span>Decisions we need to make</h2>
+    <p>Everything below is easy to change in the platform. We just need to agree as a department.</p>
+
+    <div class="dec"><h3><span class="q">1</span>How should homework be scored?</h3>
+      <p>How many tries per question? How much does a wrong try cost? What do hints 2 and 3 cost (hint 1 is free)? Is there a minimum score for finishing? How much do we take off per school day late?</p>
+      <p class="now">Right now: a draft (hint 2 is −10%, late work is −2% per school day). These are placeholders.</p></div>
+
+    <div class="dec"><h3><span class="q">2</span>Which homework questions should we cut?</h3>
+      <p>Seven nights at about 20 questions each may be too much. Questions can be switched off for everyone without deleting any student work.</p>
+      <p class="now">Right now: all questions are on.</p></div>
+
+    <div class="dec"><h3><span class="q">3</span>When should homework close?</h3>
+      <p>Should late work stop on a set date, like the day before the EOC?</p>
+      <p class="now">Right now: all nights close 1/13/27 at 11:59 PM.</p></div>
+
+    <div class="dec"><h3><span class="q">4</span>Who writes the warm-up questions, and how many?</h3>
+      <p>Each homework question needs a "twin" on the same skill. Do we write one twin per question or several, and do we split the work?</p></div>
+
+    <div class="dec"><h3><span class="q">5</span>Should warm-ups count for a grade?</h3>
+      <p>Completion, correctness, or just for our data?</p></div>
+
+    <div class="dec"><h3><span class="q">6</span>What counts as "most missed"?</h3>
+      <p>Lowest percent correct? Most tries used? Should we skip questions that only a few students answered?</p></div>
+  </section>
+</main>
+<footer>Math 1 EOC Review · Built for the Math 1 team · Questions? Ask Mr. Crouch.</footer>
+</body>
+</html>
