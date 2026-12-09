@@ -125,20 +125,20 @@
   function drawPresent() {
     const d = R.d, n = d.cur_item, it = EOC.relItem(n), key = d.keys[n];
     if (!n) { R.view = "spin"; return drawSpin(); }
-    const kl = R.showKey && key && key.kind === "MC" ? key.key : null;
     app.innerHTML = `
       <div class="pbar">
         <div class="pwho">${d.cur_student ? `🎯 <b>${esc(d.cur_student.name)}</b> · ` : ""}Question ${n}</div>
         <div class="row">
           ${d.phase === "spun" ? `<button class="btn" id="pdone">✅ Done</button><button class="btn alt" id="pback" title="Student is absent or can't go: they go back in the spinner and this question stays available">↩ Put back student</button>` : ""}
           ${d.phase === "done" ? `<button class="btn" id="pnext">🎡 Back to spinner</button>` : ""}
-          <button class="btn alt" id="pkey">${R.showKey ? "🙈 Hide answer" : "👁 Show answer"}</button>
+          <button class="btn ${d.revealed ? "alt" : ""}" id="pkey" style="${d.revealed ? "" : "background:var(--good)"}">${d.revealed ? "🙈 Hide answer" : "👁 Reveal answer"}</button>
           ${it.calc ? `<button class="btn alt" id="pcalc">📈 Desmos</button>` : ""}
+          <button class="btn alt sm" id="porig" title="Teacher only: show the original page from the released PDF">${R.orig ? "📝 Rebuilt view" : "📄 View original"}</button>
           <button class="btn alt sm" id="pzo" title="Smaller">A−</button><button class="btn alt sm" id="pzi" title="Bigger">A+</button>
           <button class="btn alt sm" id="pfull" title="Full screen">⛶</button></div></div>
-      ${R.showKey && key ? `<div class="keyans" style="margin:0 0 10px"><b>Answer: ${esc(key.key)}</b> <span class="mutedtxt">· ${esc(key.std || "")} · DOK ${key.dok || ""} · ${esc(key.kind)}</span></div>` : ""}
+      <div id="pstat"></div>
       <div id="pconf"></div>
-      <div id="rvstage" class="stage" style="font-size:${R.zoom}em">${EOC.renderReleased(n, { scope: "t", zoom: R.zoom, keyLetter: kl, showCalcButton: false })}<canvas id="ink"></canvas></div>`;
+      <div id="rvstage" class="stage" style="font-size:${R.zoom}em">${EOC.renderReleased(n, { scope: "t", zoom: R.zoom, reveal: d.revealed && key ? key.ans : null, showCalcButton: false, fillKey: true, original: R.orig })}<canvas id="ink"></canvas></div>`;
     EOC.wireReleased(app, n, "t");
     const $ = id => document.getElementById(id);
     if ($("pdone")) $("pdone").onclick = async () => { await call("t_review_act", { p_class: R.cls, p_action: "done" }); await load(); drawPresent(); };
@@ -146,15 +146,30 @@
       if (!confirm(`Put ${d.cur_student ? d.cur_student.name : "this student"} back in the spinner? Question ${n} stays available too.`)) return;
       await call("t_review_act", { p_class: R.cls, p_action: "put_back" }, "Put back."); await load(); R.view = "spin"; draw();
     };
-    if ($("pnext")) $("pnext").onclick = async () => { await call("t_review_act", { p_class: R.cls, p_action: "close" }); await load(); R.view = "spin"; draw(); };
-    $("pkey").onclick = () => { R.showKey = !R.showKey; drawPresent(); };
+    if ($("pnext")) $("pnext").onclick = async () => { await call("t_review_act", { p_class: R.cls, p_action: "close" }); R.orig = false; await load(); R.view = "spin"; draw(); };
+    $("pkey").onclick = async () => { await call("t_review_reveal", { p_class: R.cls, p_on: !d.revealed }); await load(); drawPresent(); };
+    $("porig").onclick = () => { R.orig = !R.orig; drawPresent(); };
     if ($("pcalc")) $("pcalc").onclick = calc.open;
     $("pzo").onclick = () => zoom(-0.15); $("pzi").onclick = () => zoom(0.15); $("pfull").onclick = full;
     document.getElementById("rvtools").style.display = "";
     setupInk(); setTool(R.tool);
-    drawConf();
+    drawStat(); drawConf();
     stopPoll();
-    if (d.phase === "done") R.poll = setInterval(async () => { if (S.tab !== "review" || R.view !== "present") return stopPoll(); try { await load(); drawConf(); } catch (e) {} }, 3000);
+    R.poll = setInterval(async () => { if (S.tab !== "review" || R.view !== "present") return stopPoll(); try { await load(); drawStat(); drawConf(); } catch (e) {} }, 3000);
+  }
+  // Submitted count always; the spread of answers only after the reveal.
+  function drawStat() {
+    const box = document.getElementById("pstat"); if (!box) return;
+    const d = R.d, n = d.cur_item, key = d.keys[n], N = d.students.length;
+    let h = `<div class="statbar"><span class="subcount">✋ <b>${d.submitted}</b> of ${N} submitted</span>`;
+    if (d.revealed && key) {
+      const ans = d.answers || [], tot = ans.reduce((t, a) => t + a.n, 0), right = ans.filter(a => a.correct).reduce((t, a) => t + a.n, 0);
+      h += `<span class="keytxt"><b>Answer: ${key.key}</b> <span class="mutedtxt">· ${esc(key.std || "")} · DOK ${key.dok || ""}</span></span>
+        <span class="subcount">${tot ? Math.round(100 * right / tot) : 0}% correct</span></div>
+        ${ans.length ? `<div class="dist">${ans.map(a => `<div class="drow ${a.correct ? "ok" : ""}"><span class="dlab">${a.correct ? "✓ " : ""}${EOC.relLabel(n, a.label)}</span>
+          <div class="meter" style="flex:1"><i style="width:${100 * a.n / Math.max(1, tot)}%;background:${a.correct ? "var(--good)" : "#C9776E"}"></i></div><b>${a.n}</b></div>`).join("")}</div>` : ""}`;
+    } else h += `<span class="mutedtxt">Answers stay hidden until you reveal.</span></div>`;
+    box.innerHTML = h;
   }
   function zoom(dz) { R.zoom = Math.max(0.8, Math.min(2.6, +(R.zoom + dz).toFixed(2))); EOC.store.set("eoc_rv_zoom", R.zoom); drawPresent(); }
   function drawConf() {

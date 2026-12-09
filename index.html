@@ -156,14 +156,36 @@ async function pollReview() {
   const prev = state.rv; state.rv = d;
   const live = document.getElementById("rvlive"); if (!live) return stopPoll();
   live.innerHTML = liveHtml(d); wireConf(live, d.cur_item);
-  if (!prev || prev.cur_item !== d.cur_item) {
+  if (!prev || prev.cur_item !== d.cur_item || prev.revealed !== d.revealed) {
     const box = document.getElementById("rvitem");
-    box.innerHTML = d.cur_item ? EOC.renderReleased(d.cur_item, { scope: "s" }) : "";
-    if (d.cur_item) EOC.wireReleased(box, d.cur_item, "s", calc.open);
+    if (d.cur_item && (!prev || prev.cur_item !== d.cur_item)) EOC.relRestore(d.cur_item, "s", d.my_answer);
+    box.innerHTML = d.cur_item ? EOC.renderReleased(d.cur_item, { scope: "s", reveal: d.revealed && d.key ? d.key.ans : null }) + `<div id="rvsubmit"></div>` : "";
+    if (d.cur_item) EOC.wireReleased(box, d.cur_item, "s", { onCalc: calc.open, onChange: drawSubmit });
     if (!d.cur_item || !EOC.relItem(d.cur_item).calc) calc.hide();
   }
+  drawSubmit();
   const tr = document.getElementById("rvtrack");
   if (!prev || JSON.stringify(prev.done_items) !== JSON.stringify(d.done_items) || JSON.stringify(prev.ratings) !== JSON.stringify(d.ratings)) tr.innerHTML = trackerHtml(d), wireTracker(tr);
+}
+function drawSubmit() {
+  const el = document.getElementById("rvsubmit"), d = state.rv; if (!el || !d || !d.cur_item) return;
+  const n = d.cur_item, ans = EOC.relAnswer(n, "s"), sent = d.my_answer != null;
+  const same = sent && JSON.stringify(ans) === JSON.stringify(d.my_answer);
+  if (d.revealed) {
+    const it = EOC.relItem(n);
+    const right = sent && d.key && (it.type === "GR" ? d.key.ans.some(k => Math.abs(EOC.toNumber(k) - d.my_answer.v) < 1e-6) : JSON.stringify(d.key.ans) === JSON.stringify(d.my_answer) || (it.type !== "MC" && Object.keys(d.key.ans).every(k => d.key.ans[k] === d.my_answer[k])));
+    el.innerHTML = `<div class="submitrow">${!sent ? `<span class="mutedtxt">You didn't submit an answer for this one.</span>` : right ? `<span class="subok">✅ You got it!</span>` : `<span style="color:var(--bad);font-weight:700">❌ Not this time. Look at the correct answer above.</span>`}</div>`;
+    return;
+  }
+  el.innerHTML = `<div class="submitrow"><button class="check" id="rvsend" ${ans && !same ? "" : "disabled"}>${sent ? "Update my answer" : "Submit answer"}</button>
+    <span class="${sent ? "subok" : "mutedtxt"}">${sent ? (same ? "✓ Submitted. You can change it until the answer is revealed." : "You changed your answer. Click Update to send it.") : ans ? "Ready when you are." : "Answer the question, then submit."}</span></div>`;
+  const b = document.getElementById("rvsend");
+  if (b) b.onclick = async () => {
+    b.disabled = true;
+    try { await rpc("hw_review_submit", { p_token: state.token, p_item: n, p_answer: ans }); d.my_answer = ans; }
+    catch (e) { if (e.expired) return handle(e); alert(e.message); }
+    drawSubmit();
+  };
 }
 function liveHtml(d) {
   if (d.phase === "none") return `<div class="live idle">Your teacher hasn't set up In-Class Review yet.</div>`;

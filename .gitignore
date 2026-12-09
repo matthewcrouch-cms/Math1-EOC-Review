@@ -3,3 +3,4 @@ content/
 __pycache__/
 supabase/released_keys.sql
 supabase/update-*.sql
+supabase/released_answers.sql
