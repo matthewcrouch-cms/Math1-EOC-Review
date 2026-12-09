@@ -167,13 +167,19 @@ async function pollReview() {
   const tr = document.getElementById("rvtrack");
   if (!prev || JSON.stringify(prev.done_items) !== JSON.stringify(d.done_items) || JSON.stringify(prev.ratings) !== JSON.stringify(d.ratings)) tr.innerHTML = trackerHtml(d), wireTracker(tr);
 }
+// Postgres jsonb re-sorts object keys, so compare answers with keys in a fixed order.
+function stableJSON(v) {
+  if (Array.isArray(v)) return "[" + v.map(stableJSON).join(",") + "]";
+  if (v && typeof v === "object") return "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + stableJSON(v[k])).join(",") + "}";
+  return JSON.stringify(v);
+}
 function drawSubmit() {
   const el = document.getElementById("rvsubmit"), d = state.rv; if (!el || !d || !d.cur_item) return;
   const n = d.cur_item, ans = EOC.relAnswer(n, "s"), sent = d.my_answer != null;
-  const same = sent && JSON.stringify(ans) === JSON.stringify(d.my_answer);
+  const same = sent && stableJSON(ans) === stableJSON(d.my_answer);
   if (d.revealed) {
     const it = EOC.relItem(n);
-    const right = sent && d.key && (it.type === "GR" ? d.key.ans.some(k => Math.abs(EOC.toNumber(k) - d.my_answer.v) < 1e-6) : JSON.stringify(d.key.ans) === JSON.stringify(d.my_answer) || (it.type !== "MC" && Object.keys(d.key.ans).every(k => d.key.ans[k] === d.my_answer[k])));
+    const right = sent && d.key && (it.type === "GR" ? d.key.ans.some(k => Math.abs(EOC.toNumber(k) - d.my_answer.v) < 1e-6) : stableJSON(d.key.ans) === stableJSON(d.my_answer) || (it.type !== "MC" && Object.keys(d.key.ans).every(k => d.key.ans[k] === d.my_answer[k])));
     el.innerHTML = `<div class="submitrow">${!sent ? `<span class="mutedtxt">You didn't submit an answer for this one.</span>` : right ? `<span class="subok">✅ You got it!</span>` : `<span style="color:var(--bad);font-weight:700">❌ Not this time. Look at the correct answer above.</span>`}</div>`;
     return;
   }
