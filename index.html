@@ -14,8 +14,8 @@
 <main id="app"><div class="center">Loading…</div></main>
 <div id="calc" role="dialog" aria-label="Desmos graphing calculator">
   <div class="cbar" id="calcbar">
-    <b>📈 Desmos</b>
-    <a href="https://www.desmos.com/calculator" target="_blank" rel="noopener" title="Open in a new tab">↗ New tab</a>
+    <b>📈 Desmos · NC test version</b>
+    <a href="https://www.desmos.com/testing/northcarolina/graphing" target="_blank" rel="noopener" title="Open in a new tab">↗ New tab</a>
     <button class="close" id="calcclose" title="Hide (your graph stays)">×</button>
   </div>
   <span class="grip">◢</span>
@@ -24,11 +24,13 @@
 <script src="js/config.js"></script>
 <script src="js/common.js"></script>
 <script src="js/review-data.js"></script>
+<script src="js/released-data.js"></script>
+<script src="js/released.js"></script>
 <script>
 const { esc, fmt, fmtDate, fmtTime, rpc, store } = EOC;
 const app = document.getElementById("app"), who = document.getElementById("who");
 const calc = EOC.setupCalc(), drawer = EOC.setupDrawer();
-const state = { token: store.get("eoc_token"), me: null, a: null, pending: {}, pick: {}, feedback: {}, confirm: null };
+const state = { token: store.get("eoc_token"), poll: null, rv: null, me: null, a: null, pending: {}, pick: {}, feedback: {}, confirm: null };
 
 function handle(e, fallback) {
   if (e.expired) { store.del("eoc_token"); state.token = null; showLogin("Please log in again."); return; }
@@ -91,7 +93,7 @@ function showPin(id, name, back) {
       busy = true;
       try {
         const r = await rpc("hw_login", { p_student: id, p_pin: pin });
-        state.token = r.token; store.set("eoc_token", r.token); document.onkeydown = null; showList();
+        state.token = r.token; store.set("eoc_token", r.token); document.onkeydown = null; state.me = null; go(store.get("eoc_tab") || "homework");
       } catch (e) {
         document.getElementById("perr").innerHTML = `<div class="err">${esc(e.message)}</div>`;
         pin = ""; dots(); busy = false;
@@ -103,15 +105,110 @@ function showPin(id, name, back) {
 }
 
 async function logout() {
-  calc.reset();
+  stopPoll(); calc.reset(); state.me = null;
   const t = state.token; state.token = null; store.del("eoc_token");
   if (t) rpc("hw_logout", { p_token: t }).catch(() => {});
   showLogin();
 }
 
+// ---------------- TABS ----------------
+const TABS = [["warmups", "☀️ Warm-Ups"], ["review", "🎡 In-Class Review"], ["homework", "📝 Homework"]];
+function stopPoll() { if (state.poll) { clearInterval(state.poll); state.poll = null; } }
+function tabsHtml(on) { return `<nav class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${on === k ? "on" : ""}">${l}</button>`).join("")}</nav>`; }
+function wireTabs() { app.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => go(b.dataset.tab)); }
+function go(tab) {
+  store.set("eoc_tab", tab);
+  if (tab === "review") return showClassReview();
+  if (tab === "warmups") return showWarmups();
+  return showList();
+}
+async function ensureMe() {
+  if (state.me) return true;
+  try { state.me = await rpc("hw_my_assignments", { p_token: state.token }); } catch (e) { handle(e); return false; }
+  who.innerHTML = `<span>${esc(state.me.name)}</span><button class="linkbtn" id="lo">Log out</button>`;
+  document.getElementById("lo").onclick = logout;
+  return true;
+}
+
+// ---------------- WARM-UPS ----------------
+async function showWarmups() {
+  stopPoll(); calc.hide(); drawer.close();
+  if (!(await ensureMe())) return;
+  app.innerHTML = `${tabsHtml("warmups")}<div class="card" style="background:#fff;border:1px solid var(--line);border-radius:16px;padding:28px;text-align:center">
+    <h1>☀️ Daily Warm-Ups</h1><p class="sub" style="margin:6px 0 0">Coming soon. Your daily warm-up will show up here.</p></div>`;
+  wireTabs();
+}
+
+// ---------------- IN-CLASS REVIEW ----------------
+const CONF = [[1, "😟", "Not yet"], [2, "🤔", "Unsure"], [3, "🙂", "Mostly"], [4, "😎", "Got it"]];
+async function showClassReview() {
+  stopPoll(); calc.hide(); drawer.close();
+  if (!(await ensureMe())) return;
+  state.rv = null;
+  app.innerHTML = `${tabsHtml("review")}<div id="rvlive"></div><div id="rvitem"></div><div id="rvtrack" style="margin-top:22px"></div>`;
+  wireTabs();
+  await pollReview();
+  state.poll = setInterval(pollReview, 3000);
+}
+async function pollReview() {
+  let d; try { d = await rpc("hw_review", { p_token: state.token }); }
+  catch (e) { if (e.expired) { stopPoll(); return handle(e); } return; }
+  const prev = state.rv; state.rv = d;
+  const live = document.getElementById("rvlive"); if (!live) return stopPoll();
+  live.innerHTML = liveHtml(d); wireConf(live, d.cur_item);
+  if (!prev || prev.cur_item !== d.cur_item) {
+    const box = document.getElementById("rvitem");
+    box.innerHTML = d.cur_item ? EOC.renderReleased(d.cur_item, { scope: "s" }) : "";
+    if (d.cur_item) EOC.wireReleased(box, d.cur_item, "s", calc.open);
+    if (!d.cur_item || !EOC.relItem(d.cur_item).calc) calc.hide();
+  }
+  const tr = document.getElementById("rvtrack");
+  if (!prev || JSON.stringify(prev.done_items) !== JSON.stringify(d.done_items) || JSON.stringify(prev.ratings) !== JSON.stringify(d.ratings)) tr.innerHTML = trackerHtml(d), wireTracker(tr);
+}
+function liveHtml(d) {
+  if (d.phase === "none") return `<div class="live idle">Your teacher hasn't set up In-Class Review yet.</div>`;
+  if (d.phase === "spun") return d.me_up
+    ? `<div class="live me"><span class="dot" style="background:#fff"></span><span class="big">🎯 You're up! Question ${d.cur_item}</span></div>`
+    : `<div class="live spun"><span class="dot"></span><span class="big">🎯 ${esc(d.cur_student || "")} is up · Question ${d.cur_item}</span><span>Work it out too. You'll rate it when the class is done.</span></div>`;
+  if (d.phase === "done" && d.cur_item) {
+    const mine = d.ratings[d.cur_item];
+    return `<div class="live done" style="flex-direction:column;align-items:flex-start"><span class="big">✅ Question ${d.cur_item} is done. How confident do you feel about it?</span>
+      <div class="conf" data-conf="${d.cur_item}">${CONF.map(([v, e, l]) => `<button data-r="${v}" class="${mine === v ? "on" : ""}">${e} ${l}</button>`).join("")}</div>
+      ${mine ? `<span style="font-weight:600">Saved. You can change it any time.</span>` : ""}</div>`;
+  }
+  return `<div class="live idle"><span class="dot" style="background:#8FA6B8"></span> Waiting for the next spin… The question will show up here.</div>`;
+}
+async function rate(n, r) {
+  try { await rpc("hw_review_rate", { p_token: state.token, p_item: +n, p_rating: +r }); state.rv.ratings[n] = +r; }
+  catch (e) { if (e.expired) return handle(e); alert(e.message); }
+  document.getElementById("rvlive").innerHTML = liveHtml(state.rv); wireConf(document.getElementById("rvlive"), state.rv.cur_item);
+  const tr = document.getElementById("rvtrack"); tr.innerHTML = trackerHtml(state.rv); wireTracker(tr);
+}
+function wireConf(el) { el.querySelectorAll("[data-conf] [data-r]").forEach(b => b.onclick = () => rate(b.closest("[data-conf]").dataset.conf, b.dataset.r)); }
+function trackerHtml(d) {
+  const done = [...(d.done_items || [])].sort((a, b) => a - b);
+  if (!done.length) return `<h2>📊 My confidence tracker</h2><p class="sub">As your class finishes released EOC questions, rate how you felt about each one. They'll show up here.</p>`;
+  const rated = done.filter(n => d.ratings[n]), avg = rated.length ? rated.reduce((t, n) => t + d.ratings[n], 0) / rated.length : 0;
+  return `<h2>📊 My confidence tracker</h2>
+    <p class="sub">${rated.length} of ${done.length} finished questions rated${rated.length ? ` · average ${avg.toFixed(1)} of 4` : ""}. Tap a question to rate it or look at it again.
+      Questions marked 😟 or 🤔 are great ones to review before the EOC.</p>
+    <div class="tracker">${done.map(n => { const r = d.ratings[n]; return `<button data-tq="${n}" class="${r ? "r" + r : ""}">#${n}<small>${r ? CONF[r - 1][1] + " " + CONF[r - 1][2] : "rate it"}</small></button>`; }).join("")}</div>
+    <div id="tqbox" style="margin-top:12px"></div>`;
+}
+function wireTracker(tr) {
+  tr.querySelectorAll("[data-tq]").forEach(b => b.onclick = () => {
+    const n = +b.dataset.tq, mine = state.rv.ratings[n], box = tr.querySelector("#tqbox");
+    box.innerHTML = `<div class="live done" style="flex-direction:column;align-items:flex-start"><span class="big">Question ${n}: how confident do you feel?</span>
+      <div class="conf" data-conf="${n}">${CONF.map(([v, e, l]) => `<button data-r="${v}" class="${mine === v ? "on" : ""}">${e} ${l}</button>`).join("")}</div></div>
+      ${EOC.renderReleased(n, { scope: "s" })}`;
+    EOC.wireReleased(box, n, "s", calc.open); wireConf(box);
+    box.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+}
+
 // ---------------- REVIEW HUB ----------------
 function showReviewHub(loggedIn) {
-  calc.hide();
+  stopPoll(); calc.hide();
   const R = window.EOC_REVIEW;
   app.innerHTML = `<button class="back" id="bk">← ${loggedIn ? "My homework" : "Log in"}</button>
     <h1>📘 Review topics</h1><p class="sub">Everything on the Math 1 EOC, grouped the way the test is. Open a topic any time — reviewing never costs points.</p>
@@ -137,14 +234,14 @@ function dueLine(a) {
 }
 
 async function showList() {
-  calc.hide(); drawer.close();
+  stopPoll(); calc.hide(); drawer.close();
   app.innerHTML = `<div class="center">Loading your homework…</div>`;
   let d; try { d = await rpc("hw_my_assignments", { p_token: state.token }); } catch (e) { return handle(e); }
   state.me = d;
   who.innerHTML = `<span>${esc(d.name)}</span><button class="linkbtn" id="lo">Log out</button>`;
   document.getElementById("lo").onclick = logout;
   const list = [...d.assignments].sort((a, b) => a.sort - b.sort);
-  app.innerHTML = `
+  app.innerHTML = `${tabsHtml("homework")}
     ${d.is_test ? `<div class="banner">Teacher preview: you're the hidden Test Student. Every night is open, and nothing here counts.</div>` : ""}
     <h1>EOC Review Homework</h1>
     <p class="sub">Each night is worth 100 points. Questions marked <span class="chip nocalc">No calculator</span> are practice for the first 19 questions of the EOC.</p>
@@ -165,12 +262,14 @@ async function showList() {
         <div class="score"><b>${fmt(a.score)}</b><small>/ 100</small></div>
       </button>`).join("") || `<p class="center">No homework yet.</p>`}
     </div>`;
+  wireTabs();
   app.querySelectorAll(".acard").forEach(b => b.onclick = () => showAssignment(b.dataset.id));
   app.querySelectorAll("[data-t]").forEach(b => b.onclick = () => b.dataset.t === "hub" ? showReviewHub(true) : drawer.open(b.dataset.t));
 }
 
 // ---------------- ASSIGNMENT ----------------
 async function showAssignment(id) {
+  stopPoll();
   app.innerHTML = `<div class="center">Loading…</div>`;
   try { state.a = await rpc("hw_assignment", { p_token: state.token, p_assignment: id }); }
   catch (e) { return handle(e, m => app.innerHTML = `<div class="err">${esc(m)}</div><button class="back" onclick="showList()">← All homework</button>`); }
@@ -353,7 +452,7 @@ async function takeHint(pid) {
   state.confirm = null; rerenderPart(pid);
 }
 
-state.token ? showList() : showLogin();
+state.token ? go(store.get("eoc_tab") || "homework") : showLogin();
 </script>
 </body>
 </html>

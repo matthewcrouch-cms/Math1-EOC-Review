@@ -57,6 +57,48 @@
   .grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
   .grid2 label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:.9rem}
   .grid2 label small{font-weight:500;color:var(--muted)}
+
+  /* ---------- In-Class Review ---------- */
+  .wheels{display:flex;gap:28px;justify-content:center;flex-wrap:wrap}
+  .wlab{font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;font-size:.85rem;margin-bottom:6px}
+  .wwrap{position:relative;width:min(380px,80vw);aspect-ratio:1}
+  .wwrap canvas{width:100%;height:100%}
+  .ptr{position:absolute;left:50%;top:-6px;transform:translateX(-50%);width:0;height:0;border-left:18px solid transparent;border-right:18px solid transparent;border-top:34px solid #1B2733;filter:drop-shadow(0 2px 2px rgba(0,0,0,.3))}
+  .spinbtn{margin-top:18px;background:var(--orange);color:#fff;border:none;border-radius:16px;padding:14px 64px;font-size:1.6rem;font-weight:900;letter-spacing:2px;box-shadow:0 6px 0 #B34A00}
+  .spinbtn:active{transform:translateY(3px);box-shadow:0 3px 0 #B34A00}
+  .spinbtn:disabled{opacity:.5;cursor:default}
+  .landed{display:inline-block;font-size:1.5rem;font-weight:900;color:var(--ink);background:var(--orange-lt);border-radius:12px;padding:6px 16px;margin-top:6px}
+  .grid2c{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}
+  .schips{display:flex;flex-wrap:wrap;gap:6px}
+  .schip{background:var(--blue-lt);color:var(--blue-dk);border-radius:99px;padding:4px 12px;font-weight:700}
+  .schip.done{background:#EEF1F4;color:#9AA8B5;text-decoration:line-through}
+  .qgrid{display:grid;grid-template-columns:repeat(10,1fr);gap:5px}
+  .qgrid button{position:relative;border:1.5px solid #C9D7E2;background:#fff;border-radius:8px;padding:6px 0;font-weight:800;color:var(--ink)}
+  .qgrid button:hover{border-color:var(--blue)}
+  .qgrid button.done{background:#EEF1F4;color:#9AA8B5;border-color:#E1E7ED}
+  .qgrid button i{position:absolute;top:-6px;right:-4px;font-style:normal;font-size:.62rem}
+  .pbar{position:sticky;top:0;z-index:8;background:var(--bg);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0 10px;border-bottom:1px solid var(--line);margin-bottom:12px}
+  .pwho{font-size:1.35rem;font-weight:800}
+  .stage{position:relative}
+  .stage .rel{font-size:1em}
+  .stage .rel-x{width:56px}
+  canvas#ink{position:absolute;left:0;top:0;z-index:5;pointer-events:none}
+  body.drawing canvas#ink{pointer-events:auto;touch-action:none;cursor:crosshair}
+  canvas#laser{position:fixed;inset:0;width:100vw;height:100vh;z-index:40;pointer-events:none}
+  body.lasering canvas#laser{pointer-events:auto;cursor:none}
+  #rvtools{position:fixed;left:10px;top:50%;transform:translateY(-50%);z-index:45;background:#1B2733;border-radius:14px;padding:6px;display:flex;flex-direction:column;gap:4px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+  #rvtools button{width:50px;height:44px;border:none;border-radius:10px;background:transparent;color:#fff;font-size:1.2rem;display:grid;place-items:center;position:relative}
+  #rvtools button small{font-size:.52rem;font-weight:700;opacity:.8;position:absolute;bottom:2px;left:0;right:0}
+  #rvtools button:hover{background:rgba(255,255,255,.12)}
+  #rvtools button.on{background:var(--orange)}
+  #rvtools hr{border:none;border-top:1px solid rgba(255,255,255,.18);margin:2px 4px;width:100%}
+  #rvtools .sw{height:28px} #rvtools .sw i{display:block;width:18px;height:18px;border-radius:50%;border:2px solid #fff}
+  #rvtools .sw.on{background:rgba(255,255,255,.2)}
+  body.rvpresent main{padding-left:76px}
+  .confbar{background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:12px}
+  .cbars{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px 18px;margin-top:6px}
+  .cb{display:flex;align-items:center;gap:8px;font-weight:700}
+  .cb span{min-width:92px}
   @media print{
     body *{visibility:hidden} .slips,.slips *{visibility:visible}
     .slips{display:grid!important;position:absolute;left:0;top:0;width:100%;grid-template-columns:1fr 1fr;gap:0}
@@ -72,10 +114,29 @@
 </header>
 <main id="app"></main>
 <div class="slips" id="slips"></div>
+<div id="rvtools" style="display:none" aria-label="Drawing tools">
+  <button data-tool="cursor" class="on" title="Point & click (V or Esc)">🖱️<small>Select</small></button>
+  <button data-tool="pen" title="Pen (P)">✏️<small>Pen</small></button>
+  <button data-tool="hl" title="Highlighter (H)">🖍️<small>Marker</small></button>
+  <button data-tool="eraser" title="Eraser (E)">🧽<small>Eraser</small></button>
+  <button data-tool="laser" title="Laser pointer (L)">🔴<small>Laser</small></button>
+  <hr><div id="rvsw" style="display:flex;flex-direction:column;gap:2px"></div><hr>
+  <button id="rvundo" title="Undo (Ctrl+Z)">↶<small>Undo</small></button>
+  <button id="rvclear" title="Clear all marks">🗑️<small>Clear</small></button>
+</div>
+<canvas id="laser"></canvas>
+<div id="calc" role="dialog" aria-label="Desmos graphing calculator">
+  <div class="cbar" id="calcbar"><b>📈 Desmos · NC test version</b>
+    <a href="https://www.desmos.com/testing/northcarolina/graphing" target="_blank" rel="noopener">↗ New tab</a>
+    <button class="close" id="calcclose" title="Hide">×</button></div>
+  <span class="grip">◢</span>
+</div>
 
 <script src="js/config.js"></script>
 <script src="js/common.js"></script>
 <script src="js/review-data.js"></script>
+<script src="js/released-data.js"></script>
+<script src="js/released.js"></script>
 <script>
 const { esc, r1, fmtDT, rpc } = EOC;
 const app = document.getElementById("app"), nav = document.getElementById("nav");
@@ -144,13 +205,14 @@ const qLabel = p => `${setTitle(p.set)} #${p.n}${p.label || ""}`;
 
 // ---------------- LAYOUT ----------------
 function render() {
-  const tabs = [["grades", "Gradebook"], ["insights", "Insights"], ["roster", "Classes & PINs"], ["schedule", "Due dates"], ["export", "Export to Canvas"], ["key", "Answer key"]];
+  const tabs = [["grades", "Gradebook"], ["review", "🎡 In-Class Review"], ["insights", "Insights"], ["roster", "Classes & PINs"], ["schedule", "Due dates"], ["export", "Export to Canvas"], ["key", "Answer key"]];
   if (D().me.is_admin) tabs.push(["admin", "Admin"]);
   tabs.push(["account", "👤 " + D().me.name]);
   nav.innerHTML = tabs.map(([k, l]) => `<button class="${S.tab === k ? "on" : ""}" data-t="${k}">${esc(l)}</button>`).join("") + `<button class="hbtn" id="preview">👁 Preview as student</button>`;
-  nav.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { S.tab = b.dataset.t; render(); });
+  nav.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { if (S.tab === "review" && b.dataset.t !== "review") leaveReviewTab(); S.tab = b.dataset.t; render(); });
   document.getElementById("preview").onclick = preview;
-  ({ grades: renderGrades, insights: renderInsights, roster: renderRoster, schedule: renderSchedule, export: renderExport,
+  document.body.classList.toggle("rvpresent", S.tab === "review");
+  ({ review: renderReviewTab, grades: renderGrades, insights: renderInsights, roster: renderRoster, schedule: renderSchedule, export: renderExport,
      key: renderKey, admin: renderAdmin, account: renderAccount })[S.tab]();
 }
 async function preview() {
@@ -563,5 +625,6 @@ function renderAccount() {
 
 S.tok ? refresh() : showLogin();
 </script>
+<script src="js/review-teacher.js"></script>
 </body>
 </html>

@@ -191,7 +191,7 @@
       open() {
         if (!calc.querySelector("iframe")) {
           const f = document.createElement("iframe");
-          f.src = "https://www.desmos.com/calculator"; f.title = "Desmos graphing calculator"; f.allow = "clipboard-write";
+          f.src = E.DESMOS_NC || "https://www.desmos.com/testing/northcarolina/graphing"; f.title = "Desmos graphing calculator (NC test version)"; f.allow = "clipboard-write";
           calc.insertBefore(f, calc.querySelector(".grip"));
         }
         calc.classList.add("open");
