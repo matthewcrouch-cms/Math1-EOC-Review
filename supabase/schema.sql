@@ -702,7 +702,7 @@ begin
   return (select jsonb_agg(jsonb_build_object('set', jsonb_build_object('id', h.id, 'title', h.title, 'calc', h.calc),
     'problems', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'n', p.n, 'title', p.title, 'stem', p.stem, 'topic', p.topic, 'std', p.std, 'active', p.active,
                    'parts', (select jsonb_agg(jsonb_build_object('id', pa.id, 'label', pa.label, 'prompt', pa.prompt, 'kind', pa.kind, 'spec', pa.spec,
-                               'answer', pa.answer, 'answer_display', pa.answer_display, 'hints', pa.hints, 'explanation', pa.explanation) order by pa.ord)
+                               'answer', pa.answer, 'answer_display', pa.answer_display, 'hints', pa.hints, 'explanation', pa.explanation, 'nudges', pa.nudges) order by pa.ord)
                              from parts pa where pa.problem_id = p.id)) order by p.n), '[]')
                  from problems p where p.set_id = h.id)) order by h.id)
     from hw_sets h);

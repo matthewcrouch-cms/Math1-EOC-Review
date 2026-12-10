@@ -101,6 +101,9 @@
   .stage .rel{font-size:1em}
   .stage .rel-x{width:56px}
   canvas#ink{position:absolute;left:0;top:0;z-index:5;pointer-events:none}
+  .keynudge{margin-top:8px;font-size:.92rem;background:#FFF7F5;border:1px solid #F1D3CD;border-radius:10px;padding:6px 12px}
+  .keynudge summary{cursor:pointer;font-weight:700;color:#8A3B2E;padding:3px 0}
+  .keynudge div{margin:6px 0}
   .wbbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px;font-size:.95rem}
   .wbbar .wbm{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:5px 12px;font-weight:700;color:var(--ink);cursor:pointer}
   .wbbar .wbm.on{background:var(--blue);border-color:var(--blue);color:#fff}
@@ -620,6 +623,14 @@ function renderExport() {
 }
 
 // ---------------- ANSWER KEY ----------------
+// Feedback students see after a specific wrong answer
+function nudgeList(pa) {
+  const n = pa.nudges || {}, ks = Object.keys(n);
+  if (!ks.length) return "";
+  const lab = k => k[0] === "=" ? `If they enter ${esc(k.slice(1).replace("-", "−"))}` : `If they pick ${k.toUpperCase()}`;
+  return `<details class="keynudge"><summary>💭 Feedback for wrong answers (${ks.length})</summary>
+    ${ks.sort().map(k => `<div><b>${lab(k)}:</b> ${n[k]}</div>`).join("")}</details>`;
+}
 async function renderKey() {
   if (!S.bank) { app.innerHTML = `<div class="center">Loading the question bank…</div>`; S.bank = await call("t_question_bank", {}); }
   const admin = D().me.is_admin;
@@ -636,7 +647,8 @@ async function renderKey() {
         ${p.parts.map(pa => `<div class="part">${pa.label || pa.prompt ? `<div class="part-h">${pa.label ? `<div class="plabel">${esc(pa.label)}</div>` : ""}<div class="prompt">${pa.prompt}</div></div>` : ""}
           <div class="answer" style="margin-left:0">${EOC.renderInput({ ...pa, last_answer: null }, {}, null, true, pa.kind === "mc" ? pa.answer.accept : pa.kind === "multi" ? pa.answer.set : null)}</div>
           <div class="keyans"><b>Answer:</b> ${pa.answer_display}<div style="margin-top:6px;color:var(--ink)">${pa.explanation}</div></div>
-          ${pa.hints.map((h, i) => `<div class="keyhint"><b>Hint ${i + 1}:</b> ${h}</div>`).join("")}</div>`).join("")}
+          ${pa.hints.map((h, i) => `<div class="keyhint"><b>Hint ${i + 1}:</b> ${h}</div>`).join("")}
+          ${nudgeList(pa)}</div>`).join("")}
       </section>`).join("")}`).join("")}`;
   document.getElementById("ks").onchange = e => { S.keySet = e.target.value; renderKey(); };
   app.querySelectorAll("[data-tog]").forEach(c => c.onchange = async () => {
