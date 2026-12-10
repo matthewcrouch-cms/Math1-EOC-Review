@@ -39,7 +39,7 @@ function handle(e, fallback) {
 
 // ---------------- LOGIN: teacher → class → name → PIN ----------------
 async function showLogin(note) {
-  who.innerHTML = `<button class="linkbtn" id="rvb">📘 Review topics</button>`;
+  who.innerHTML = `<a class="linkbtn" href="help.html" target="_blank" rel="noopener" style="text-decoration:none">❓ Help</a><button class="linkbtn" id="rvb">📘 Review topics</button>`;
   document.getElementById("rvb").onclick = () => showReviewHub(false);
   app.innerHTML = `<div class="center">Loading…</div>`;
   let teachers;
@@ -284,6 +284,7 @@ async function showList() {
     <p class="sub">Each night is worth 100 points. Questions marked <span class="chip nocalc">No calculator</span> are practice for the first 19 questions of the EOC.</p>
     <div class="tools">
       <button class="toolbtn" data-t="hub">📘 Review topics</button>
+      <a class="toolbtn" href="help.html" target="_blank" rel="noopener" style="text-decoration:none">❓ How this site works</a>
       <button class="toolbtn" data-t="eoc-expect">🗓 What to expect on the EOC</button>
       <button class="toolbtn" data-t="eoc-strategies">🎯 Test strategies</button>
     </div>
