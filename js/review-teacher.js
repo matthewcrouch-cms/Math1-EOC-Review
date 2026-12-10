@@ -192,7 +192,7 @@
   function zoom(dz) { R.zoom = Math.max(0.8, Math.min(2.6, +(R.zoom + dz).toFixed(2))); EOC.store.set("eoc_rv_zoom", R.zoom); drawPresent(); }
   function drawConf() {
     const box = document.getElementById("pconf"); if (!box) return;
-    const d = R.d; if (d.phase !== "done") { box.innerHTML = ""; return; }
+    const d = R.d; if (d.phase !== "done" && !d.revealed) { box.innerHTML = ""; return; }
     const c = d.conf[d.cur_item] || [0, 0, 0, 0], tot = c.reduce((a, b) => a + b, 0), N = d.students.length;
     box.innerHTML = `<div class="confbar"><b>Student confidence · ${tot} of ${N} rated</b>
       <div class="cbars">${CONF.map(([e, l, col], i) => `<div class="cb"><span>${e} ${l}</span><div class="meter" style="flex:1"><i style="width:${tot ? 100 * c[i] / tot : 0}%;background:${col}"></i></div><b>${c[i]}</b></div>`).join("")}</div></div>`;

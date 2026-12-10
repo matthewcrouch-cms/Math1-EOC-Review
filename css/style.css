@@ -276,7 +276,9 @@ b.tilefill{display:inline-block;border:1.5px solid var(--good);border-radius:8px
 .conf button:hover{border-color:var(--blue)}
 .conf button.on{border-color:var(--blue-dk);background:var(--blue-lt)}
 .tracker{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px}
-.tracker button{border:1.5px solid var(--line);border-radius:10px;background:#fff;padding:6px 0;font-weight:800;color:var(--ink)}
-.tracker button small{display:block;font-size:.7rem;font-weight:700}
+.tracker .tq{border:1.5px solid var(--line);border-radius:10px;background:#fff;padding:6px 0;font-weight:800;color:var(--ink);text-align:center}
+.tracker .tq small{display:block;font-size:.7rem;font-weight:700}
+.rateq{margin-top:14px;background:var(--blue-lt);border:2px solid var(--blue);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.rateq b{font-size:1.08rem}
 .r1{background:#FDECEC!important;border-color:#E7A3A3!important} .r2{background:#FFF1E6!important;border-color:#F8B98A!important}
 .r3{background:#EAF4FB!important;border-color:#A9CDE7!important} .r4{background:var(--good-lt)!important;border-color:#A9D8B6!important}

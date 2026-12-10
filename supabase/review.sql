@@ -202,8 +202,8 @@ declare s students := _student(p_token); cid int := s.class_id; r review_state;
 begin
   if cid is null then select id into cid from classes where teacher_id = s.teacher_id and active order by id limit 1; end if;
   r := _review_row(cid);
-  if not (p_item = any(r.done_items) or (p_item = r.cur_item and r.phase = 'done')) then
-    perform _err('You can rate a question after your class finishes it.');
+  if not (p_item = any(r.done_items) or (p_item = r.cur_item and (r.phase = 'done' or r.revealed))) then
+    perform _err('You can rate a question once the answer is revealed.');
   end if;
   if p_rating not between 1 and 4 then perform _err('Pick a rating from 1 to 4.'); end if;
   insert into review_conf (student_id, item_n, rating) values (s.id, p_item, p_rating)
