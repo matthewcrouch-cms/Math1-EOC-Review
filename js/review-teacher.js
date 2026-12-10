@@ -2,7 +2,8 @@
 // highlight/eliminate, pen/marker/laser annotation, NC Desmos, answer key, and live student confidence.
 // Loaded by teacher.html; uses its helpers: S, D(), call(), toast(), esc, EOC.
 (function () {
-  const R = window.RV = { cls: null, d: null, view: "spin", zoom: +(EOC.store.get("eoc_rv_zoom") || 1.35), showKey: false, poll: null,
+  const WB_MODES = [["off", "Off"], ["blank", "Blank"], ["grid", "Graph paper"], ["axes", "Graph + axes"]], WB_H = 560;
+  const R = window.RV = { cls: null, d: null, view: "spin", wb: EOC.store.get("eoc_rv_wb") || "blank", wbH: WB_H, zoom: +(EOC.store.get("eoc_rv_zoom") || 1.35), showKey: false, poll: null,
     tool: "cursor", color: "#D32F2F", hl: "#FFE600", strokes: [], cur: null, undo: [], spinning: false };
   const PENS = ["#1B2733", "#1F6FA8", "#D32F2F", "#2E7D32", "#F56600"], HLS = ["#FFE600", "#7FD3FF", "#FF8AC5", "#9BE68A"];
   const CONF = [["😟", "Not yet", "#C62828"], ["🤔", "Unsure", "#F56600"], ["🙂", "Mostly", "#4B9CD3"], ["😎", "Got it", "#1E8E3E"]];
@@ -115,7 +116,7 @@
     if (r.new_round) document.getElementById("spinmsg").textContent = "🎉 Everyone has had a turn. Starting a new round!";
     await Promise.all([animateWheel("wS", names, si, 4200), animateWheel("wQ", items.map(String), qi, 5000)]);
     document.getElementById("spinmsg").innerHTML = `<span class="landed">🎯 ${esc(pool[si].name)} · Question ${r.item}</span>`;
-    EOC.relMarks.clear("t", r.item); R.strokes = []; R.undo = []; R.showKey = false;
+    EOC.relMarks.clear("t", r.item); R.strokes = []; R.undo = []; R.showKey = false; R.wbH = WB_H;
     await new Promise(res => setTimeout(res, 1300));
     R.spinning = false;
     await load(); R.view = "present"; draw();
@@ -136,9 +137,11 @@
           <button class="btn alt sm" id="porig" title="Teacher only: show the original page from the released PDF">${R.orig ? "📝 Rebuilt view" : "📄 View original"}</button>
           <button class="btn alt sm" id="pzo" title="Smaller">A−</button><button class="btn alt sm" id="pzi" title="Bigger">A+</button>
           <button class="btn alt sm" id="pfull" title="Full screen">⛶</button></div></div>
+      <div class="wbbar"><b>🧾 Whiteboard:</b>${WB_MODES.map(([k, l]) => `<button class="wbm ${R.wb === k ? "on" : ""}" data-wb="${k}">${l}</button>`).join("")}</div>
       <div id="pstat"></div>
       <div id="pconf"></div>
-      <div id="rvstage" class="stage" style="font-size:${R.zoom}em">${EOC.renderReleased(n, { scope: "t", zoom: R.zoom, reveal: d.revealed && key ? key.ans : null, showCalcButton: false, fillKey: true, original: R.orig })}<canvas id="ink"></canvas></div>`;
+      <div id="rvstage" class="stage" style="font-size:${R.zoom}em">${EOC.renderReleased(n, { scope: "t", zoom: R.zoom, reveal: d.revealed && key ? key.ans : null, showCalcButton: false, fillKey: true, original: R.orig })}${wbHtml()}<canvas id="ink"></canvas></div>
+      ${R.wb !== "off" ? `<div class="wbmore"><button class="btn alt sm" id="wbless">− Less space</button><button class="btn alt sm" id="wbadd">＋ More space</button></div>` : ""}`;
     EOC.wireReleased(app, n, "t");
     const $ = id => document.getElementById(id);
     if ($("pdone")) $("pdone").onclick = async () => { await call("t_review_act", { p_class: R.cls, p_action: "done" }); await load(); drawPresent(); };
@@ -150,9 +153,12 @@
     $("pkey").onclick = async () => { await call("t_review_reveal", { p_class: R.cls, p_on: !d.revealed }); await load(); drawPresent(); };
     $("porig").onclick = () => { R.orig = !R.orig; drawPresent(); };
     if ($("pcalc")) $("pcalc").onclick = calc.open;
+    document.querySelectorAll("[data-wb]").forEach(b => b.onclick = () => { R.wb = b.dataset.wb; EOC.store.set("eoc_rv_wb", R.wb); drawPresent(); });
+    if ($("wbadd")) $("wbadd").onclick = () => wbSize(400);
+    if ($("wbless")) $("wbless").onclick = () => wbSize(-400);
     $("pzo").onclick = () => zoom(-0.15); $("pzi").onclick = () => zoom(0.15); $("pfull").onclick = full;
     document.getElementById("rvtools").style.display = "";
-    setupInk(); setTool(R.tool);
+    snapAxes(); setupInk(); setTool(R.tool);
     drawStat(); drawConf();
     stopPoll();
     R.poll = setInterval(async () => { if (S.tab !== "review" || R.view !== "present") return stopPoll(); try { await load(); drawStat(); drawConf(); } catch (e) {} }, 3000);
@@ -171,6 +177,18 @@
     } else h += `<span class="mutedtxt">Answers stay hidden until you reveal.</span></div>`;
     box.innerHTML = h;
   }
+  function wbHtml() {
+    if (R.wb === "off") return "";
+    return `<div id="wb" class="wb ${R.wb === "blank" ? "" : "grid"}" style="height:${R.wbH}px">${R.wb === "axes" ? `<i class="wbx"></i><i class="wby"></i>` : ""}</div>`;
+  }
+  // put the y-axis on a grid line near the middle
+  function snapAxes() { const wb = document.getElementById("wb"), y = wb && wb.querySelector(".wby"); if (y) y.style.left = (Math.round(wb.clientWidth / 2 / 30) * 30 - 2) + "px"; }
+  addEventListener("resize", snapAxes);
+  function wbSize(dh) {
+    R.wbH = Math.max(WB_H, Math.min(4000, R.wbH + dh));
+    const wb = document.getElementById("wb"); if (wb) wb.style.height = R.wbH + "px";
+    if (dh > 0) wb && wb.scrollIntoView({ block: "end", behavior: "smooth" });
+  }
   function zoom(dz) { R.zoom = Math.max(0.8, Math.min(2.6, +(R.zoom + dz).toFixed(2))); EOC.store.set("eoc_rv_zoom", R.zoom); drawPresent(); }
   function drawConf() {
     const box = document.getElementById("pconf"); if (!box) return;
@@ -187,7 +205,7 @@
     const size = () => { const r = DPR(); cv.style.width = st.offsetWidth + "px"; cv.style.height = st.offsetHeight + "px"; cv.width = st.offsetWidth * r; cv.height = st.offsetHeight * r; paint(); };
     new ResizeObserver(size).observe(st); size();
     st.querySelectorAll("img").forEach(i => i.complete || i.addEventListener("load", size));
-    const at = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; };
+    const at = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.width]; };
     cv.onpointerdown = e => {
       if (!["pen", "hl", "eraser"].includes(R.tool)) return;
       e.preventDefault(); cv.setPointerCapture(e.pointerId); R.down = true;
@@ -207,14 +225,14 @@
     [...R.strokes, ...(R.cur ? [R.cur] : [])].forEach(s => {
       ctx.save(); ctx.globalAlpha = s.hl ? 0.38 : 1; if (s.hl) ctx.globalCompositeOperation = "multiply";
       ctx.strokeStyle = s.color; ctx.lineWidth = s.w * r; ctx.lineCap = ctx.lineJoin = "round"; ctx.beginPath();
-      s.pts.forEach(([x, y], i) => i ? ctx.lineTo(x * W, y * H) : ctx.moveTo(x * W, y * H));
-      if (s.pts.length === 1) ctx.lineTo(s.pts[0][0] * W + 0.5, s.pts[0][1] * H);
+      s.pts.forEach(([x, y], i) => i ? ctx.lineTo(x * W, y * W) : ctx.moveTo(x * W, y * W));
+      if (s.pts.length === 1) ctx.lineTo(s.pts[0][0] * W + 0.5, s.pts[0][1] * W);
       ctx.stroke(); ctx.restore();
     });
   }
   function erase([x, y]) {
     const cv = document.getElementById("ink"), W = cv.width, H = cv.height;
-    const hit = R.strokes.filter(s => s.pts.some(([px, py]) => Math.hypot((px - x) * W, (py - y) * H) < (s.w / 2 + 12) * DPR()));
+    const hit = R.strokes.filter(s => s.pts.some(([px, py]) => Math.hypot((px - x) * W, (py - y) * W) < (s.w / 2 + 12) * DPR()));
     hit.forEach(s => { R.strokes.splice(R.strokes.indexOf(s), 1); R.undo.push({ t: "del", s }); }); if (hit.length) paint();
   }
   function undo() {

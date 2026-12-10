@@ -83,6 +83,17 @@
   .stage .rel{font-size:1em}
   .stage .rel-x{width:56px}
   canvas#ink{position:absolute;left:0;top:0;z-index:5;pointer-events:none}
+  .wbbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px;font-size:.95rem}
+  .wbbar .wbm{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:5px 12px;font-weight:700;color:var(--ink);cursor:pointer}
+  .wbbar .wbm.on{background:var(--blue);border-color:var(--blue);color:#fff}
+  .wb{position:relative;margin-top:22px;background:#fff;border:2px solid var(--line);border-radius:12px;overflow:hidden}
+  .wb.grid{background-color:#fff;background-image:
+    linear-gradient(#9CC3E0 1px,transparent 1px),linear-gradient(90deg,#9CC3E0 1px,transparent 1px),
+    linear-gradient(#DDEBF5 1px,transparent 1px),linear-gradient(90deg,#DDEBF5 1px,transparent 1px);
+    background-size:150px 150px,150px 150px,30px 30px,30px 30px;background-position:-1px -1px}
+  .wb .wbx{position:absolute;left:0;right:0;top:268px;height:0;border-top:3px solid #1B2733}
+  .wb .wby{position:absolute;top:0;bottom:0;left:50%;width:0;border-left:3px solid #1B2733}
+  .wbmore{display:flex;justify-content:center;gap:8px;margin:10px 0 30px}
   body.drawing canvas#ink{pointer-events:auto;touch-action:none;cursor:crosshair}
   canvas#laser{position:fixed;inset:0;width:100vw;height:100vh;z-index:40;pointer-events:none}
   body.lasering canvas#laser{pointer-events:auto;cursor:none}
