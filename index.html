@@ -364,6 +364,14 @@ function renderProblem(pr, calcOn, n) {
 const setTitle = pr => (state.a.sections.find(s => s.problems.includes(pr)) || { set: { title: "" } }).set.title;
 const maxPct = (p, sc, tier = p.hint_tier) => Math.max(sc.floor_pct, 100 - (tier ? p.hint_costs[tier - 1] : 0) - sc.wrong_pct * p.wrong);
 
+// A wrong try prompts thinking: feedback written for that specific answer if there is one, otherwise Hint 1.
+function fbThink(p, fb, left) {
+  const think = fb.nudge || (p.hint_tier >= 1 && p.hints && p.hints[0]) || "";
+  const more = p.hint_tier < p.hint_count ? ` Still stuck? Try the 💡 Hint ${p.hint_tier + 1} button${+p.hint_costs[p.hint_tier] ? ` (−${p.hint_costs[p.hint_tier]}%)` : ""}.` : "";
+  return `<div class="fb bad"><b>Not quite.</b> ${think ? "Think about this:" : "Check your work and try again."}
+    ${think ? `<div class="think">💭 ${think}</div>` : ""}
+    <div class="x">${left} ${left === 1 ? "try" : "tries"} left.${more}</div></div>`;
+}
 function renderPart(p) {
   const sc = state.a.scoring, closed = state.a.status === "closed", locked = p.done || closed;
   const left = p.max_attempts - p.wrong, fb = state.feedback[p.id];
@@ -381,14 +389,15 @@ function renderPart(p) {
     fbHtml = `<div class="fb out"><b>Answer:</b> ${p.answer_display || ""}<div class="x">${p.explanation || ""}</div></div>`;
   } else if (fb) {
     fbHtml = fb.invalid ? `<div class="fb info">${esc(fb.msg)}</div>`
-      : `<div class="fb bad"><b>Not quite.</b> Check your work and try again.
-           <div class="x">${left} ${left === 1 ? "try" : "tries"} left.${left <= 2 && p.hint_tier < p.hint_count ? " A hint might help." : ""}</div></div>`;
+      : fbThink(p, fb, left);
   }
+  // Hint 1 already appears inside the "think about this" box, so don't print it twice
+  const inBox = fb && !fb.invalid && !fb.nudge && !p.done && p.hint_tier >= 1;
   const next = p.hint_tier + 1, showHint = !locked && p.hint_tier < p.hint_count;
   return `<div class="part" data-part="${p.id}">
     ${p.label || p.prompt ? `<div class="part-h">${p.label ? `<div class="plabel">${esc(p.label)}</div>` : ""}<div class="prompt">${p.prompt}</div><div class="pts">${fmt(p.points)} pts</div></div>` : ""}
     <div class="answer">${EOC.renderInput(p, state.pending, state.pick[p.id], locked)}</div>
-    ${(p.hints || []).map((h, i) => `<div class="hint"><b>Hint ${i + 1}:</b> ${h}</div>`).join("")}
+    ${(p.hints || []).map((h, i) => inBox && i === 0 ? "" : `<div class="hint"><b>Hint ${i + 1}:</b> ${h}</div>`).join("")}
     ${state.confirm === p.id ? `<div class="confirm">
         <span>Hint ${next} costs ${p.hint_costs[next - 1]}% of this question${p.hint_tier && +p.hint_costs[p.hint_tier - 1] ? ` (it replaces your Hint ${p.hint_tier} cost, not adds to it)` : ""}. The most you could earn drops to <b>${maxPct(p, sc, next)}%</b>. Show it?</span>
         <button class="yes" data-act="hint-yes">Show hint ${next}</button><button class="no" data-act="hint-no">Cancel</button></div>` : ""}

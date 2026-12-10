@@ -286,3 +286,4 @@ b.tilefill{display:inline-block;border:1.5px solid var(--good);border-radius:8px
 .find{width:100%;max-width:360px;font-size:1.1rem;padding:11px 14px;border:2px solid var(--line);border-radius:12px;margin:0 0 14px;background:var(--card,#fff);color:var(--ink)}
 .find:focus{outline:none;border-color:var(--blue)}
 .names button[hidden]{display:none}
+.fb .think{margin:8px 0 4px;padding:10px 12px;background:#fff;border:1.5px dashed #E0A39B;border-radius:10px;color:var(--ink);font-weight:500;line-height:1.5}

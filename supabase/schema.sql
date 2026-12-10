@@ -89,8 +89,10 @@ create table if not exists parts (
   answer jsonb not null,
   answer_display text not null default '',
   hints jsonb not null default '[]',
-  explanation text not null default ''
+  explanation text not null default '',
+  nudges jsonb not null default '{}'    -- feedback for specific wrong answers: {"b": "..."} for a choice, {"=-4": "..."} for a number
 );
+alter table parts add column if not exists nudges jsonb not null default '{}';
 
 -- An assignment = one night of homework = one or more HW sets.
 create table if not exists assignments (
@@ -434,6 +436,21 @@ begin
   select pp.points into pts from _part_points(aid) pp where pp.part_id = pa.id;
 end $$;
 
+-- Tailored feedback for a specific wrong answer, if one was written for it.
+create or replace function _nudge(p_kind text, p_nudges jsonb, p_given jsonb) returns text
+language plpgsql immutable as $$
+declare k text; v text;
+begin
+  if p_nudges is null or p_nudges = '{}'::jsonb then return null; end if;
+  if p_kind = 'mc' and jsonb_typeof(p_given) = 'string' then return p_nudges->>(p_given #>> '{}'); end if;
+  if p_kind = 'num' and jsonb_typeof(p_given->'v') = 'number' then
+    for k, v in select key, value #>> '{}' from jsonb_each(p_nudges) where key like '=%' loop
+      if abs((p_given->>'v')::numeric - substr(k, 2)::numeric) < 1e-6 then return v; end if;
+    end loop;
+  end if;
+  return null;
+end $$;
+
 create or replace function hw_submit(p_token text, p_part text, p_answer jsonb) returns jsonb
 language plpgsql volatile security definer set search_path = public as $$
 declare s students := _student(p_token); c record; st states; status text; g jsonb; d record; sc jsonb := _scoring();
@@ -458,10 +475,15 @@ begin
      where student_id = s.id and part_id = p_part;
   else
     update states set wrong = wrong + 1, last_answer = p_answer, updated_at = now(),
-      done = (wrong + 1 >= maxa), finished_at = case when wrong + 1 >= maxa then now() end
+      done = (wrong + 1 >= maxa), finished_at = case when wrong + 1 >= maxa then now() end,
+      -- a wrong try unlocks Hint 1 when Hint 1 is free, so the student gets something to think about
+      hint_tier = case when wrong + 1 < maxa and hint_tier = 0 and jsonb_array_length((c.pa).hints) > 0
+                        and coalesce((sc->'hint_costs'->>0)::numeric, 1) = 0 then 1 else hint_tier end
      where student_id = s.id and part_id = p_part;
   end if;
-  return jsonb_build_object('result', jsonb_build_object('correct', (g->>'ok')::boolean),
+  select * into st from states where student_id = s.id and part_id = p_part;
+  return jsonb_build_object('result', jsonb_build_object('correct', (g->>'ok')::boolean,
+      'nudge', case when not (g->>'ok')::boolean and not st.done then _nudge((c.pa).kind, (c.pa).nudges, p_answer) end),
     'part', _part_json(s, (select pa from parts pa where id = p_part), c.pts, false));
 end $$;
 
