@@ -171,9 +171,18 @@ declare t teachers := _teacher(p_token);
 begin
   perform _own_class(t, p_class);
   perform _review_row(p_class);
-  if p_what in ('students', 'all') then update review_state set done_students = '{}', cycle = cycle + 1 where class_id = p_class; end if;
-  if p_what in ('items', 'all') then update review_state set done_items = '{}' where class_id = p_class; end if;
-  update review_state set cur_student = null, cur_item = null, phase = 'idle', updated_at = now() where class_id = p_class;
+  if p_what = 'all' then
+    -- A true fresh start: round 1, every student and question back, no Recent list, no submitted answers or ratings.
+    update review_state set done_students = '{}', done_items = '{}', cycle = 1 where class_id = p_class;
+    delete from review_log where class_id = p_class;
+    delete from review_answers where class_id = p_class;
+    delete from review_conf where student_id in
+      (select id from students where class_id = p_class or (is_test and teacher_id = t.id));
+  else
+    if p_what = 'students' then update review_state set done_students = '{}', cycle = cycle + 1 where class_id = p_class; end if;
+    if p_what = 'items' then update review_state set done_items = '{}' where class_id = p_class; end if;
+  end if;
+  update review_state set cur_student = null, cur_item = null, phase = 'idle', revealed = false, updated_at = now() where class_id = p_class;
 end $$;
 
 -- Student: what's on the board right now for my class, plus my confidence ratings.

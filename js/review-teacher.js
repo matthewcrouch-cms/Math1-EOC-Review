@@ -37,7 +37,7 @@
       <div class="row" style="justify-content:space-between;margin-bottom:6px"><div><h1 style="margin:0">🎡 In-Class Review</h1>
         <p class="sub" style="margin:2px 0 0">Round ${d.cycle} · <b>${rs.length}</b> of ${d.students.length} students left · <b>${ri.length}</b> of 50 questions left</p></div>
         <div class="row"><select id="rvcls">${D().classes.filter(c => c.active).map(c => `<option value="${c.id}" ${c.id === R.cls ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
-          <select id="rvreset"><option value="">Reset…</option><option value="students">Reset students (new round)</option><option value="items">Reset questions (all 50 back)</option><option value="all">Reset everything</option></select>
+          <select id="rvreset"><option value="">Reset…</option><option value="students">Reset students (new round)</option><option value="items">Reset questions (all 50 back)</option><option value="all">Reset everything (back to Round 1)</option></select>
           <button class="btn alt" id="rvfull">⛶ Full screen</button></div></div>
       <div class="card" style="text-align:center">
         <div class="wheels"><div><div class="wlab">Student</div><div class="wwrap"><canvas id="wS" width="760" height="760"></canvas><i class="ptr"></i></div></div>
@@ -58,7 +58,7 @@
     document.getElementById("rvcls").onchange = async e => { R.cls = +e.target.value; await load(); R.view = R.d.phase === "idle" ? "spin" : "present"; draw(); };
     document.getElementById("rvreset").onchange = async e => {
       const w = e.target.value; e.target.value = ""; if (!w) return;
-      const msg = { students: "Put every student back in the spinner (start a new round)?", items: "Put all 50 questions back? Student confidence ratings are kept.", all: "Reset students AND questions for this class?" }[w];
+      const msg = { students: "Put every student back in the spinner (start a new round)?", items: "Put all 50 questions back? Student confidence ratings are kept.", all: "Start completely fresh for this class? This goes back to Round 1, puts every student and all 50 questions back, clears the Recent list, and clears students\u2019 submitted answers and confidence ratings." }[w];
       if (!confirm(msg)) return;
       await call("t_review_reset", { p_class: R.cls, p_what: w }, "Reset."); await load(); drawSpin();
     };
