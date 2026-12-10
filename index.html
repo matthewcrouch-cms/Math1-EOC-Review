@@ -68,10 +68,26 @@ async function pickName(t, c, note, onlyT, onlyC) {
   app.innerHTML = `<div class="center">Loading class list…</div>`;
   let list; try { list = await rpc("hw_students", { p_class: c.id }); } catch (e) { return handle(e); }
   app.innerHTML = `${onlyT && onlyC ? "" : `<button class="back" id="bk">← Back</button>`}
-    <h1>Who are you?</h1><p class="sub">${esc(t.name)} · ${esc(c.name)} — tap your name, then enter your 4-digit PIN.</p>
+    <h1>Who are you?</h1><p class="sub">${esc(t.name)} · ${esc(c.name)} — type the first few letters of your first name, tap your name, then enter your 4-digit PIN.</p>
     ${note ? `<div class="banner">${esc(note)}</div>` : ""}
-    <div class="names">${list.map(s => `<button data-id="${s.id}">${esc(s.name)}</button>`).join("")}</div>
+    ${list.length ? `<input id="find" class="find" type="text" placeholder="Type your first name…" autocomplete="off" autocapitalize="words" spellcheck="false">` : ""}
+    <div class="names">${list.map(s => `<button data-id="${s.id}" hidden>${esc(s.name)}</button>`).join("")}</div>
+    <p class="center" id="nomatch" hidden>No match. Check the spelling, or ask your teacher.</p>
     ${list.length ? "" : `<p class="center">No students yet. Ask your teacher.</p>`}`;
+  // Names stay hidden until the student types at least 2 letters; then only names with a word starting with them show
+  const find = document.getElementById("find");
+  if (find) {
+    const btns = [...app.querySelectorAll(".names button")];
+    find.oninput = () => {
+      const q = find.value.trim().toLowerCase(); let shown = 0;
+      btns.forEach(b => { const t = b.textContent.toLowerCase();
+        const ok = q.length >= 2 && (t.startsWith(q) || t.split(/\s+/).some(w => w.startsWith(q)));
+        b.hidden = !ok; if (ok) shown++; });
+      document.getElementById("nomatch").hidden = shown > 0 || q.length < 2;
+    };
+    find.onkeydown = e => { if (e.key === "Enter") { const vis = btns.filter(b => !b.hidden); if (vis.length === 1) vis[0].click(); } };
+    setTimeout(() => find.focus(), 0);
+  }
   const bk = document.getElementById("bk");
   if (bk) bk.onclick = () => onlyC ? showLogin() : pickClass(t, null, onlyT);
   app.querySelectorAll(".names button").forEach(b => b.onclick = () => showPin(+b.dataset.id, b.textContent, () => pickName(t, c, null, onlyT, onlyC)));

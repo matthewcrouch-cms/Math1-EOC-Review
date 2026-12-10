@@ -282,3 +282,7 @@ b.tilefill{display:inline-block;border:1.5px solid var(--good);border-radius:8px
 .rateq b{font-size:1.08rem}
 .r1{background:#FDECEC!important;border-color:#E7A3A3!important} .r2{background:#FFF1E6!important;border-color:#F8B98A!important}
 .r3{background:#EAF4FB!important;border-color:#A9CDE7!important} .r4{background:var(--good-lt)!important;border-color:#A9D8B6!important}
+
+.find{width:100%;max-width:360px;font-size:1.1rem;padding:11px 14px;border:2px solid var(--line);border-radius:12px;margin:0 0 14px;background:var(--card,#fff);color:var(--ink)}
+.find:focus{outline:none;border-color:var(--blue)}
+.names button[hidden]{display:none}
