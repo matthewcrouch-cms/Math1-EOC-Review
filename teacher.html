@@ -104,6 +104,12 @@
   .keynudge{margin-top:8px;font-size:.92rem;background:#FFF7F5;border:1px solid #F1D3CD;border-radius:10px;padding:6px 12px}
   .keynudge summary{cursor:pointer;font-weight:700;color:#8A3B2E;padding:3px 0}
   .keynudge div{margin:6px 0}
+  .pinlook input{width:100%;max-width:420px;font-size:1.05rem;padding:10px 13px;border:2px solid var(--line);border-radius:11px}
+  .pinlook input:focus{outline:none;border-color:var(--blue)}
+  #pinres{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+  .pinhit{display:flex;align-items:center;gap:14px;border:1.5px solid var(--line);border-radius:12px;padding:10px 14px;background:#fff;min-width:240px}
+  .pinhit small{display:block;color:var(--muted);font-size:.85rem}
+  .pinhit .bigpin{margin-left:auto;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:1.7rem;font-weight:800;letter-spacing:.12em;color:var(--blue-dk)}
   .wbbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px;font-size:.95rem}
   .wbbar .wbm{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:5px 12px;font-weight:700;color:var(--ink);cursor:pointer}
   .wbbar .wbm.on{background:var(--blue);border-color:var(--blue);color:#fff}
@@ -448,6 +454,9 @@ function renderRoster() {
   const cls = D().classes, st = students(true);
   app.innerHTML = `<h1>Classes & PINs</h1>
     <p class="sub">Students log in by picking you, then their class, then their name, and typing their 4-digit PIN. Five wrong PINs lock them out for 5 minutes.</p>
+    <div class="card pinlook"><h2>🔎 Look up a PIN</h2>
+      <input type="text" id="pinq" placeholder="Type a student's first or last name…" autocomplete="off" spellcheck="false">
+      <div id="pinres"></div></div>
     <div class="card"><h2>Your classes</h2>
       <div class="row" style="margin-bottom:10px">${cls.map(c => `<span class="chip ${c.active ? "open" : "closed"}" style="font-size:.9rem;padding:5px 12px">${esc(c.name)}
         <a href="#" data-ren="${c.id}" style="margin-left:6px">rename</a> · <a href="#" data-hide="${c.id}" data-on="${c.active}">${c.active ? "hide" : "show"}</a></span>`).join("") || `<span class="mutedtxt">No classes yet.</span>`}</div>
@@ -470,6 +479,22 @@ function renderRoster() {
           ${s.locked ? `<button class="btn alt sm" data-act="unlock" data-id="${s.id}">Unlock</button>` : ""}
           ${s.active ? `<button class="btn warn sm" data-act="deactivate" data-id="${s.id}">Remove</button>` : `<button class="btn alt sm" data-act="activate" data-id="${s.id}">Restore</button>`}</td></tr>`).join("")}
       </table><p class="mutedtxt">“Remove” hides a student from the login screen and gradebook but keeps their work.</p></div>`;
+  // Quick PIN lookup across all of this teacher's classes
+  const pq = document.getElementById("pinq"), pr = document.getElementById("pinres");
+  const cname = id => (cls.find(c => c.id === id) || {}).name || "";
+  const showPins = () => {
+    const q = pq.value.trim().toLowerCase();
+    if (q.length < 2) { pr.innerHTML = ""; return; }
+    const hits = D().students.filter(x => { const n = `${x.first} ${x.last}`.toLowerCase(); return x.active && (n.startsWith(q) || n.split(/\s+/).some(w => w.startsWith(q))); }).slice(0, 12);
+    pr.innerHTML = hits.length ? hits.map(x => `<div class="pinhit"><div><b>${esc(x.first)} ${esc(x.last)}</b><small>${esc(cname(x.class_id))}${x.locked ? ` · <span class="bad">Locked out</span>` : ""}</small></div>
+        <span class="bigpin">${esc(x.pin)}</span>${x.locked ? `<button class="btn alt sm" data-unlock="${x.id}">Unlock</button>` : ""}</div>`).join("")
+      : `<p class="mutedtxt">No student matches “${esc(pq.value.trim())}”.</p>`;
+    pr.querySelectorAll("[data-unlock]").forEach(b => b.onclick = async () => { await call("t_student", { p_student: +b.dataset.unlock, p_action: "unlock", p_class: null }, "Unlocked."); await refresh(); });
+  };
+  pq.oninput = showPins;
+  if (S.pinq) { pq.value = S.pinq; showPins(); }
+  pq.addEventListener("input", () => { S.pinq = pq.value; });
+  if (!S.pinq) setTimeout(() => pq.focus(), 0);
   document.getElementById("ca").onclick = async () => { await call("t_class", { p_action: "add", p_class: null, p_name: document.getElementById("cn").value }, "Class added."); refresh(); };
   app.querySelectorAll("[data-ren]").forEach(a => a.onclick = async e => { e.preventDefault();
     const c = cls.find(x => x.id === +a.dataset.ren), n = prompt("New name for " + c.name, c.name);
