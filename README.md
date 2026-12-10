@@ -28,14 +28,23 @@ Re-running a new `seed.sql` updates question text, hints, and keys in place. It 
 
 ## Night plan (department default)
 
-| Night | Assigned | Sets |
+| Night | Assigned | Set |
 |---|---|---|
-| 1 | Mon 1/4 | HW 1 (no calc) + HW 2 |
-| 2 | Tue 1/5 | HW 3 + HW 4 |
-| 3 | Wed 1/6 | HW 5 (no calc) + HW 6 |
-| 4 | Thu 1/7 | HW 8 (no calc) + HW 7 |
-| 5 | Fri 1/8 | HW 10 (no calc) + HW 9 |
-| 6 | Mon 1/11 | HW 11 + HW 12 |
-| 7 | Tue 1/12 | HW 13 + HW 14 |
+| 1 | Thu 12/10 | HW 3 |
+| 2 | Fri 12/11 | HW 4 |
+| 3 | Mon 12/14 | HW 5 (no calc) |
+| 4 | Tue 12/15 | HW 2 |
+| 5 | Wed 12/16 | HW 7 |
+| 6 | Thu 12/17 | HW 9 |
+| 7 | Fri 12/18 | HW 12 (due Mon 1/4, after break) |
+| 8 | Mon 1/4 | HW 13 |
+| 9 | Tue 1/5 | HW 1 (no calc) |
+| 10 | Wed 1/6 | HW 6 |
+| 11 | Thu 1/7 | HW 8 (no calc) |
+| 12 | Fri 1/8 | HW 14 |
+| 13 | Mon 1/11 | HW 10 (no calc) |
+| 14 | Tue 1/12 | HW 11 |
+
+Sets with Unit 8 content (solving quadratic equations: HW 1, 6, 8, 10, 11, 14) are scheduled after winter break.
 
 Each night opens at 7:00 AM and is due the next school day at 7:30 AM; all nights close 1/13/27 at 11:59 PM by default. Each teacher can change their own dates.
