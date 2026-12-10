@@ -4,7 +4,7 @@ Nightly EOC review homework for NC Math 1 with built-in topic review, for the wh
 
 - **Students:** `index.html` — pick teacher → class → name → 4-digit PIN. Each night has a no-calculator set (Desmos locked) and a calculator set (pop-up Desmos), hints, instant feedback, and free 📘 review topics.
 - **Teachers:** `teacher.html` — gradebook, insights (incl. topic mastery), classes & PINs, per-teacher due dates, Canvas export, answer key.
-- **Admin:** the Admin tab adds teachers, sets the department scoring rules, default dates, and no-school days. Questions are switched on/off from the Answer key tab.
+- **Admin:** ⚙️ Setup → Admin adds teachers, sets the department scoring rules, default dates, and no-school days. Questions are switched on/off from 📝 Homework → Answer key.
 
 Answer keys live **only in Supabase**, never in this public repo. Grading happens on the server.
 

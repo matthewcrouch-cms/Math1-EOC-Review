@@ -8,9 +8,27 @@
 <style>
   body{font-size:15px}
   main{max-width:1240px}
-  nav{display:flex;gap:4px;flex-wrap:wrap}
-  nav button{background:transparent;border:none;color:#fff;padding:7px 11px;border-radius:8px;font-weight:700;opacity:.88}
+  header{gap:10px 18px}
+  nav{display:flex;gap:4px;flex-wrap:wrap;flex:1}
+  nav button{background:transparent;border:none;color:#fff;padding:8px 12px;border-radius:9px;font-weight:800;font-size:1rem;opacity:.88;white-space:nowrap}
+  @media (max-width:1240px){ header .brand small{display:none} }
+  @media (max-width:1000px){ .hright .hbtn{font-size:.9rem;padding:6px 10px} }
+  nav button:hover{opacity:1;background:rgba(255,255,255,.14)}
   nav button.on{background:#fff;color:var(--blue-dk);opacity:1}
+  .hright{display:flex;align-items:center;gap:8px;position:relative}
+  .acct{background:transparent;border:1.5px solid rgba(255,255,255,.7);color:#fff;border-radius:8px;padding:6px 11px;font-weight:700}
+  .acctmenu{position:absolute;right:0;top:calc(100% + 6px);background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 28px rgba(27,39,51,.18);padding:6px;min-width:190px;z-index:60;display:flex;flex-direction:column}
+  .acctmenu[hidden]{display:none}
+  .acctmenu small{color:var(--muted);padding:6px 10px 4px;font-size:.8rem}
+  .acctmenu button{background:none;border:none;text-align:left;padding:9px 10px;border-radius:8px;font-weight:700;color:var(--ink)}
+  .acctmenu button:hover{background:var(--blue-lt)}
+  #subnav{background:#fff;border-bottom:1px solid var(--line)}
+  #subnav .in{max-width:1240px;margin:0 auto;padding:0 16px;display:flex;gap:2px;flex-wrap:wrap;overflow-x:auto}
+  #subnav button{background:none;border:none;border-bottom:3px solid transparent;padding:11px 14px 9px;font-weight:700;color:var(--muted);white-space:nowrap}
+  #subnav button:hover{color:var(--ink)}
+  #subnav button.on{color:var(--blue-dk);border-bottom-color:var(--orange)}
+  .soon{max-width:640px;margin:30px auto;text-align:center}
+  .soon .big{font-size:2.6rem}
   .hbtn{background:var(--orange);color:#fff;border:none;border-radius:8px;padding:7px 12px;font-weight:700}
   h1{font-size:1.35rem} h2{font-size:1.1rem;margin:0 0 10px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
@@ -129,7 +147,9 @@
 <header>
   <div class="brand">BR: Math 1 <small>EOC Review · Teacher</small></div>
   <nav id="nav"></nav>
+  <div class="hright" id="hright"></div>
 </header>
+<div id="subnav" hidden><div class="in"></div></div>
 <main id="app"></main>
 <div class="slips" id="slips"></div>
 <div id="rvtools" style="display:none" aria-label="Drawing tools">
@@ -161,11 +181,11 @@ const app = document.getElementById("app"), nav = document.getElementById("nav")
 const ss = { get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
              set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} },
              del(k) { try { sessionStorage.removeItem(k); } catch (e) {} } };
-const S = { tok: ss.get("eoc_ttok"), data: null, tab: "grades", cls: ss.get("eoc_tcls") || "all", insightA: null, bank: null, keySet: "all" };
+const S = { tok: ss.get("eoc_ttok"), data: null, tab: (() => { try { return localStorage.getItem("eoc_ttab") || "grades"; } catch (e) { return "grades"; } })(), cls: ss.get("eoc_tcls") || "all", insightA: null, bank: null, keySet: "all" };
 
 // ---------------- LOGIN ----------------
 function showLogin(msg) {
-  nav.innerHTML = "";
+  nav.innerHTML = ""; document.getElementById("hright").innerHTML = ""; document.getElementById("subnav").hidden = true;
   app.innerHTML = `<div class="card login"><h1>Teacher login</h1>
     <input type="email" id="em" placeholder="School email" autocomplete="username" autofocus>
     <input type="password" id="pw" placeholder="Password" autocomplete="current-password">
@@ -222,16 +242,62 @@ function wireClassPicker(rerender) {
 const qLabel = p => `${setTitle(p.set)} #${p.n}${p.label || ""}`;
 
 // ---------------- LAYOUT ----------------
+// Four groups across the top (matching the student tabs, plus Setup); each group's pages are sub-tabs underneath.
+function groups() {
+  return [
+    { k: "warm", l: "☀️ Warm-Ups", tabs: [["warmups", "Warm-Ups"]] },
+    { k: "rv", l: "🎡 In-Class Review", tabs: [["review", "In-Class Review"]] },
+    { k: "hw", l: "📝 Homework", tabs: [["grades", "Gradebook"], ["insights", "Insights"], ["schedule", "Due dates"], ["key", "Answer key"], ["export", "Export to Canvas"]] },
+    { k: "setup", l: "⚙️ Setup", tabs: [["roster", "Classes & PINs"], ...(D().me.is_admin ? [["admin", "Admin"]] : [])] },
+  ];
+}
+function goTab(t) {
+  if (S.tab === "review" && t !== "review") leaveReviewTab();
+  S.tab = t; try { localStorage.setItem("eoc_ttab", t); } catch (e) {}
+  render();
+}
 function render() {
-  const tabs = [["grades", "Gradebook"], ["review", "🎡 In-Class Review"], ["insights", "Insights"], ["roster", "Classes & PINs"], ["schedule", "Due dates"], ["export", "Export to Canvas"], ["key", "Answer key"]];
-  if (D().me.is_admin) tabs.push(["admin", "Admin"]);
-  tabs.push(["account", "👤 " + D().me.name]);
-  nav.innerHTML = tabs.map(([k, l]) => `<button class="${S.tab === k ? "on" : ""}" data-t="${k}">${esc(l)}</button>`).join("") + `<button class="hbtn" id="preview">👁 Preview as student</button>`;
-  nav.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { if (S.tab === "review" && b.dataset.t !== "review") leaveReviewTab(); S.tab = b.dataset.t; render(); });
+  const gs = groups(), valid = gs.flatMap(g => g.tabs.map(t => t[0])).concat("account");
+  if (!valid.includes(S.tab)) S.tab = "grades";
+  const cur = gs.find(g => g.tabs.some(t => t[0] === S.tab));
+  nav.innerHTML = gs.map(g => `<button class="${cur === g ? "on" : ""}" data-g="${g.k}">${esc(g.l)}</button>`).join("");
+  nav.querySelectorAll("[data-g]").forEach(b => b.onclick = () => {
+    const g = gs.find(x => x.k === b.dataset.g); if (g === cur) return;
+    let last = null; try { last = localStorage.getItem("eoc_ttab_" + g.k); } catch (e) {}
+    goTab(g.tabs.some(t => t[0] === last) ? last : g.tabs[0][0]);
+  });
+  if (cur) try { localStorage.setItem("eoc_ttab_" + cur.k, S.tab); } catch (e) {}
+  // sub-tabs (only for groups with more than one page)
+  const sub = document.getElementById("subnav");
+  sub.hidden = !cur || cur.tabs.length < 2;
+  if (!sub.hidden) {
+    sub.firstElementChild.innerHTML = cur.tabs.map(([k, l]) => `<button class="${S.tab === k ? "on" : ""}" data-t="${k}">${esc(l)}</button>`).join("");
+    sub.querySelectorAll("[data-t]").forEach(b => b.onclick = () => goTab(b.dataset.t));
+  }
+  // right side: preview + account menu
+  const hr = document.getElementById("hright");
+  hr.innerHTML = `<button class="hbtn" id="preview">👁 Preview as student</button>
+    <button class="acct" id="acct" aria-haspopup="true">👤 ${esc(D().me.name)} ▾</button>
+    <div class="acctmenu" id="acctmenu" hidden><small>${esc(D().me.email || "")}</small>
+      <button id="mpw">🔑 Change password</button><button id="mlo">↪ Log out</button></div>`;
   document.getElementById("preview").onclick = preview;
+  const menu = document.getElementById("acctmenu");
+  document.getElementById("acct").onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; };
+  document.getElementById("mpw").onclick = () => { menu.hidden = true; goTab("account"); };
+  document.getElementById("mlo").onclick = logout;
   document.body.classList.toggle("rvpresent", S.tab === "review");
-  ({ review: renderReviewTab, grades: renderGrades, insights: renderInsights, roster: renderRoster, schedule: renderSchedule, export: renderExport,
+  ({ warmups: renderWarmups, review: renderReviewTab, grades: renderGrades, insights: renderInsights, roster: renderRoster, schedule: renderSchedule, export: renderExport,
      key: renderKey, admin: renderAdmin, account: renderAccount })[S.tab]();
+}
+document.addEventListener("click", e => { const m = document.getElementById("acctmenu"); if (m && !m.hidden && !e.target.closest(".hright")) m.hidden = true; });
+function logout() {
+  rpc("t_logout", { p_token: S.tok }).catch(() => {}); ss.del("eoc_ttok"); S.tok = null;
+  showLogin();
+}
+function renderWarmups() {
+  app.innerHTML = `<div class="card soon"><div class="big">☀️</div><h1>Warm-Ups are coming</h1>
+    <p class="sub">The plan: each class's two most-missed homework questions from the night before, retaught, then a new version of the same skill to check it stuck. Only you will see who improved.</p>
+    <p class="mutedtxt">We're settling the details as a department first. See the <a href="overview.html#warm" target="_blank" rel="noopener">overview page</a>.</p></div>`;
 }
 async function preview() {
   const r = await call("t_preview", { p_reset: false });
@@ -242,7 +308,7 @@ async function preview() {
 // ---------------- GRADEBOOK ----------------
 function renderGrades() {
   const as = D().assignments, st = students(), sm = stateMap();
-  if (!D().classes.length) { app.innerHTML = `<div class="card"><h2>Welcome, ${esc(D().me.name)}!</h2><p>Start on the <b>Classes & PINs</b> tab: add your classes (like “Block 2”), then paste in your rosters. Then check the <b>Due dates</b> tab.</p></div>`; return; }
+  if (!D().classes.length) { app.innerHTML = `<div class="card"><h2>Welcome, ${esc(D().me.name)}!</h2><p>Start on <b>⚙️ Setup → Classes & PINs</b>: add your classes (like “Block 2”), then paste in your rosters. Then check <b>📝 Homework → Due dates</b>.</p></div>`; return; }
   app.innerHTML = `
     <div class="row" style="justify-content:space-between"><div><h1>Gradebook</h1>
       <p class="sub">Scores are out of 100 and update live. Click a score for question-by-question detail, an extension, or to reset work.</p></div>
@@ -257,7 +323,7 @@ function renderGrades() {
             ${x.late ? `<span class="tag">late</span>` : ""}${ext ? `<span class="tag ext">ext</span>` : ""}</button></td>`; }).join("");
         return `<tr><td><b>${esc(s.last)}</b>, ${esc(s.first)}</td>${S.cls === "all" ? `<td class="mutedtxt">${esc(className(s.class_id))}</td>` : ""}${cells}
           <td class="c" title="Average of nights already due"><b>${n ? r1(tot / n) : "—"}</b></td></tr>`; }).join("")}
-    </table></div>` : `<div class="card">No students in this class yet. Add them on the <b>Classes & PINs</b> tab.</div>`}`;
+    </table></div>` : `<div class="card">No students in this class yet. Add them on <b>⚙️ Setup → Classes & PINs</b>.</div>`}`;
   document.getElementById("rf").onclick = refresh;
   wireClassPicker(renderGrades);
   app.querySelectorAll(".cell").forEach(b => b.onclick = () => detail(+b.dataset.s, b.dataset.a));
@@ -481,7 +547,7 @@ function renderSchedule() {
   app.innerHTML = `<h1>Due dates</h1>
     <p class="sub">These dates apply to <b>your</b> students only. Each night opens, is due, and then stays open (late) until it closes. Late work loses ${D().scoring.late_pct_per_day}% per school day.</p>
     <div class="card scroll" id="sched"></div>
-    <div class="card"><h2>No-school days</h2><p class="mutedtxt" style="margin-top:-4px">These don't count as late days and are skipped by Quick fill.${D().me.is_admin ? " Edit them on the Admin tab." : " The platform admin manages this list."}</p>
+    <div class="card"><h2>No-school days</h2><p class="mutedtxt" style="margin-top:-4px">These don't count as late days and are skipped by Quick fill.${D().me.is_admin ? " Edit them on ⚙️ Setup → Admin." : " The platform admin manages this list."}</p>
       ${D().no_school.map(n => `<span class="chip closed" style="font-size:.88rem;padding:4px 10px;margin:2px">${new Date(n.day + "T12:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}${n.note ? " · " + esc(n.note) : ""}</span>`).join("") || `<span class="mutedtxt">None listed.</span>`}</div>`;
   scheduleEditor(D().assignments, rows => call("t_set_schedule", { p_rows: rows }, "Due dates saved."), "Late penalties on finished work are recalculated when you save.");
 }
@@ -637,8 +703,8 @@ function renderAccount() {
     <input type="password" id="po" placeholder="Current password" style="width:100%;margin:4px 0">
     <input type="password" id="pn" placeholder="New password (8+ characters)" style="width:100%;margin:4px 0">
     <div class="row" style="margin-top:8px"><button class="btn" id="pc">Change password</button><button class="btn alt" id="lo">Log out</button></div></div>`;
+  document.getElementById("lo").onclick = logout;
   document.getElementById("pc").onclick = () => call("t_change_password", { p_old: document.getElementById("po").value, p_new: document.getElementById("pn").value }, "Password changed.");
-  document.getElementById("lo").onclick = () => { rpc("t_logout", { p_token: S.tok }).catch(() => {}); ss.del("eoc_ttok"); S.tok = null; showLogin(); };
 }
 
 S.tok ? refresh() : showLogin();
