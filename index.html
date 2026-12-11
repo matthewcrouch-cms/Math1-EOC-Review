@@ -147,12 +147,124 @@ async function ensureMe() {
 }
 
 // ---------------- WARM-UPS ----------------
+// Twins of the class's hardest homework questions. Students submit; nothing is graded until the teacher reveals.
 async function showWarmups() {
   stopPoll(); calc.hide(); drawer.close();
   if (!(await ensureMe())) return;
-  app.innerHTML = `${tabsHtml("warmups")}<div class="card" style="background:#fff;border:1px solid var(--line);border-radius:16px;padding:28px;text-align:center">
-    <h1>☀️ Daily Warm-Ups</h1><p class="sub" style="margin:6px 0 0">Coming soon. Your daily warm-up will show up here.</p></div>`;
+  state.wu = null; state.wpend = {}; state.wpick = {}; state.wmsg = {};
+  app.innerHTML = `${tabsHtml("warmups")}<div id="wubox"></div>`;
   wireTabs();
+  await pollWarm();
+  state.poll = setInterval(pollWarm, 3000);
+}
+async function pollWarm() {
+  let d; try { d = await rpc("hw_warm", { p_token: state.token }); }
+  catch (e) { if (e.expired) { stopPoll(); return handle(e); } return; }
+  if (!document.getElementById("wubox")) return stopPoll();
+  const prev = state.wu, ps = prev && prev.session, ns = d.session;
+  state.wu = d;
+  // redraw only when the warm-up itself changes, so typing isn't interrupted
+  if (!prev || (ps && ps.id) !== (ns && ns.id) || (ps && ps.phase) !== (ns && ns.phase)) {
+    if (!ps || !ns || ps.id !== ns.id) { state.wpend = {}; state.wpick = {}; state.wmsg = {}; }
+    drawWarm();
+    if (ps && ns && ps.phase === "live" && ns.phase === "revealed") document.getElementById("wubox").scrollIntoView({ behavior: "smooth" });
+  }
+}
+function wPart(id) { for (const pr of state.wu.session.problems) for (const p of pr.parts) if (p.id === id) return p; }
+// the homework renderer reads saved answers from last_answer
+function wView(p) { return { ...p, last_answer: p.my_answer }; }
+function drawWarm() {
+  const box = document.getElementById("wubox"), ses = state.wu && state.wu.session;
+  if (!ses) {
+    box.innerHTML = `<div class="card wu-empty"><div style="font-size:2.4rem">☀️</div><h1>Daily Warm-Up</h1>
+      <p class="sub" style="margin:6px 0 0">No warm-up right now. When your teacher starts one, it will show up here on its own.</p></div>`;
+    return;
+  }
+  const rev = ses.phase === "revealed";
+  box.innerHTML = `<div class="live ${rev ? "done" : ""}"><span class="big">${rev ? "✅ Answers revealed" : "☀️ Warm-up time"}</span>
+      <span>${rev ? "See how you did, and read the explanation for anything you missed." : "Answer each question and press Submit. You can change an answer until your teacher reveals."}</span></div>
+    ${ses.problems.map((pr, i) => `<section class="prob wu">
+      <div class="prob-h"><h2>Warm-Up ${i + 1}</h2></div>
+      <div class="stem">${pr.stem}</div>
+      ${pr.calc ? `<button class="desmos" data-calc>📈 Open Desmos graphing calculator</button>` : `<div class="nocalc-note">🚫 No calculator on this one — work it out by hand.</div>`}
+      ${pr.parts.map(p => wPartHtml(p, rev)).join("")}</section>`).join("")}`;
+  wireWarm();
+}
+function wPartHtml(p, rev) {
+  const v = wView(p), cur = state.wpend[p.id] !== undefined ? state.wpend[p.id] : p.my_answer;
+  const sent = p.my_answer != null, same = sent && stableJSON(cur) === stableJSON(p.my_answer);
+  let foot;
+  if (rev) {
+    foot = `<div class="fb ${p.correct ? "good" : "bad"}">${!sent ? "<b>You didn't answer this one.</b>" : p.correct ? "<b>✅ You got it!</b>" : "<b>❌ Not this time.</b>"}
+      <div class="x"><b>Answer:</b> ${p.answer_display}</div>${p.explanation ? `<div class="x">${p.explanation}</div>` : ""}</div>`;
+  } else {
+    const msg = state.wmsg[p.id];
+    foot = `<div class="actions"><button class="check" data-wsub="${p.id}">${sent && !same ? "Update answer" : sent ? "Submitted ✓" : "Submit"}</button>
+      <span class="wnote">${msg ? `<span style="color:var(--bad)">${esc(msg)}</span>` : sent && same ? "Saved. You can still change it until your teacher reveals." : sent ? "You changed your answer. Press Update answer to save it." : ""}</span></div>`;
+  }
+  return `<div class="part" data-wpart="${p.id}">
+    ${p.label || p.prompt ? `<div class="part-h">${p.label ? `<div class="plabel">${esc(p.label)}</div>` : ""}<div class="prompt">${p.prompt}</div></div>` : ""}
+    <div class="answer">${EOC.renderInput(v, state.wpend, state.wpick[p.id], rev, rev && p.key ? p.key : null)}</div>${foot}</div>`;
+}
+function wRedraw(pid) {
+  const el = app.querySelector(`[data-wpart="${pid}"]`); if (!el) return;
+  const tmp = document.createElement("div"); tmp.innerHTML = wPartHtml(wPart(pid), state.wu.session.phase === "revealed");
+  el.replaceWith(tmp.firstElementChild); wireWarm();
+}
+function wPlace(pid, slot, tile) {
+  const p = wView(wPart(pid)), cur = { ...(EOC.collect(p, null, state.wpend) || {}) };
+  if (!p.spec.reuse) for (const k of Object.keys(cur)) if (cur[k] === tile) delete cur[k];
+  cur[slot] = tile; state.wpend[pid] = cur; state.wpick[pid] = null; wRedraw(pid);
+}
+function wireWarm() {
+  app.querySelectorAll("[data-calc]").forEach(b => b.onclick = calc.open);
+  app.querySelectorAll("[data-wpart]").forEach(el => {
+    if (el.dataset.wired) return; el.dataset.wired = 1;
+    const pid = el.dataset.wpart, p = () => wView(wPart(pid));
+    el.querySelectorAll("input.num").forEach(inp => {
+      inp.oninput = () => {
+        state.wpend[pid] = EOC.collectDraft(p(), el, state.wpend); delete state.wmsg[pid];
+        const pv = el.querySelector("[data-preview]"); if (pv) pv.innerHTML = inp.value.trim() ? "Looks like: " + EOC.pretty(inp.value) : "";
+        const b = el.querySelector("[data-wsub]"); if (b && wPart(pid).my_answer != null) b.textContent = "Update answer";
+      };
+      inp.onkeydown = e => { if (e.key === "Enter") wSubmit(pid); };
+    });
+    el.querySelectorAll("[data-f=choice]").forEach(b => b.onclick = () => {
+      if (p().kind === "mc") state.wpend[pid] = b.dataset.id;
+      else { const cur = new Set(EOC.collect(p(), el, state.wpend)); cur.has(b.dataset.id) ? cur.delete(b.dataset.id) : cur.add(b.dataset.id); state.wpend[pid] = [...cur]; }
+      wRedraw(pid);
+    });
+    el.querySelectorAll("[data-f=tile]").forEach(c => {
+      c.onclick = () => { state.wpick[pid] = state.wpick[pid] === c.dataset.id ? null : c.dataset.id; wRedraw(pid); };
+      c.ondragstart = e => e.dataTransfer.setData("text/plain", c.dataset.id);
+    });
+    el.querySelectorAll("[data-f=slot]").forEach(sl => {
+      sl.onclick = () => {
+        if (state.wpick[pid]) return wPlace(pid, sl.dataset.id, state.wpick[pid]);
+        const cur = { ...(EOC.collect(p(), el, state.wpend) || {}) };
+        if (cur[sl.dataset.id]) { delete cur[sl.dataset.id]; state.wpend[pid] = cur; wRedraw(pid); }
+      };
+      sl.ondragover = e => { e.preventDefault(); sl.classList.add("over"); };
+      sl.ondragleave = () => sl.classList.remove("over");
+      sl.ondrop = e => { e.preventDefault(); const id = e.dataTransfer.getData("text/plain"); if (id) wPlace(pid, sl.dataset.id, id); };
+    });
+    el.querySelectorAll("[data-wsub]").forEach(b => b.onclick = () => wSubmit(pid));
+  });
+}
+async function wSubmit(pid) {
+  const p = wView(wPart(pid)), el = app.querySelector(`[data-wpart="${pid}"]`);
+  const ans = EOC.collect(p, el, state.wpend);
+  state.wpend[pid] = EOC.collectDraft(p, el, state.wpend);
+  const bad = (p.kind === "num" || p.kind === "expr") && ans.v == null ? (ans.raw.trim() ? "We couldn't read that. Check what you typed." : "Type your answer first.")
+    : p.kind === "nums" && ans.v.some(v => v == null) ? "Fill in every box with a number."
+    : p.kind === "coord" && ans.some(pt => pt.some(v => v == null)) ? "Enter both coordinates as numbers." : null;
+  if (bad) { state.wmsg[pid] = bad; return wRedraw(pid); }
+  try {
+    const r = await rpc("hw_warm_submit", { p_token: state.token, p_session: state.wu.session.id, p_part: pid, p_answer: ans });
+    if (r.invalid) state.wmsg[pid] = r.invalid;
+    else { wPart(pid).my_answer = ans; delete state.wpend[pid]; delete state.wmsg[pid]; }
+  } catch (e) { if (e.expired) return handle(e); state.wmsg[pid] = e.message; }
+  wRedraw(pid);
 }
 
 // ---------------- IN-CLASS REVIEW ----------------

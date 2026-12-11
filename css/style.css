@@ -287,3 +287,6 @@ b.tilefill{display:inline-block;border:1.5px solid var(--good);border-radius:8px
 .find:focus{outline:none;border-color:var(--blue)}
 .names button[hidden]{display:none}
 .fb .think{margin:8px 0 4px;padding:10px 12px;background:#fff;border:1.5px dashed #E0A39B;border-radius:10px;color:var(--ink);font-weight:500;line-height:1.5}
+.wu-empty{background:#fff;border:1px solid var(--line);border-radius:16px;padding:28px;text-align:center}
+.prob.wu{margin-top:16px}
+.wnote{font-size:.9rem;color:var(--muted)}
