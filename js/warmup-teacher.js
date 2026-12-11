@@ -25,7 +25,7 @@
     await loadCandidates();
     drawSetup();
   };
-  window.leaveWarmTab = stop;
+  window.leaveWarmTab = function () { stop(); if (window.EOCInk) EOCInk.hide(); document.body.classList.remove("rvpresent"); };
 
   async function loadCandidates(aid) {
     [W.cand, W.hist] = await Promise.all([call("t_warm_candidates", { p_class: W.cls, p_assignment: aid || null }), call("t_warm_history", { p_class: W.cls })]);
@@ -46,6 +46,7 @@
   // ---------------- SETUP: choose questions ----------------
   function drawSetup() {
     if (S.tab !== "warmups") return;
+    if (window.EOCInk) EOCInk.hide(); document.body.classList.remove("rvpresent");
     const c = W.cand, probs = c.problems;
     const night = (c.nights || []).find(n => n.id === c.assignment);
     app.innerHTML = `
@@ -131,6 +132,7 @@
     if (S.tab !== "warmups") return;
     const ses = W.d.session, rev = ses.phase === "revealed";
     if (!W.view || !ses.problems.find((p, i) => W.view === "o" + i || W.view === "t" + i)) W.view = "o0";
+    EOCInk.use(`warm${ses.id}:${W.view}`);   // each reteach / warm-up page keeps its own notes
     const idx = +W.view.slice(1), kind = W.view[0], pr = ses.problems[idx];
     app.innerHTML = `
       <div class="wlivebar">
@@ -143,13 +145,17 @@
       <div class="wtabs">${ses.problems.map((p, i) => `
         <button class="${W.view === "o" + i ? "on" : ""}" data-v="o${i}">📖 Reteach: ${esc(p.hw.set)} #${p.hw.n}</button>
         <button class="${W.view === "t" + i ? "on" : ""}" data-v="t${i}">☀️ Warm-Up ${i + 1}</button>`).join("")}</div>
-      <div class="card wpresent" style="font-size:${W.zoom}em">
+      ${EOCInk.bar()}
+      <div class="card wpresent stage" id="rvstage" style="font-size:${W.zoom}em">
         ${kind === "o" ? `<div class="wlabel">Last night's homework · ${esc(pr.hw.set)} #${pr.hw.n}</div>${questionHtml(pr.hw, true, "o")}`
           : `<div class="wlabel">Warm-Up ${idx + 1} · same skill as ${esc(pr.hw.set)} #${pr.hw.n}</div>${twinHtml(pr, rev)}`}
         ${pr.twin.calc ? "" : `<div class="nocalc-note" style="margin-top:10px">🚫 No calculator</div>`}
+        ${EOCInk.stage()}
       </div>
+      ${EOCInk.more()}
       ${rev ? resultsHtml(ses) : `<p class="mutedtxt" style="margin-top:10px">Students see the warm-up now. Their answers stay hidden until you reveal, and right or wrong shows only after that.</p>`}`;
     wireClassSel();
+    EOCInk.wire(drawLive);
     app.querySelectorAll("[data-v]").forEach(b => b.onclick = () => { W.view = b.dataset.v; drawLive(); });
     wireKeys(app, drawLive);
     document.getElementById("wzo").onclick = () => { W.zoom = Math.max(0.8, W.zoom - 0.15); drawLive(); };

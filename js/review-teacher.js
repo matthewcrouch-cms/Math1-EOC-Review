@@ -14,6 +14,7 @@
 
   window.renderReviewTab = async function () {
     calc = calc || EOC.setupCalc();
+    useInk("review");
     stopPoll();
     const cls = D().classes.filter(c => c.active);
     if (!cls.length) { app.innerHTML = `<div class="card">Add a class on <b>Classes & PINs</b> first.</div>`; return; }
@@ -22,7 +23,7 @@
     R.view = R.d.phase === "idle" ? "spin" : "present";
     draw();
   };
-  window.leaveReviewTab = function () { stopPoll(); setTool("cursor"); document.getElementById("rvtools").style.display = "none"; if (calc) calc.hide(); };
+  window.leaveReviewTab = function () { stopPoll(); setTool("cursor"); R.inkOn = false; document.getElementById("rvtools").style.display = "none"; if (calc) calc.hide(); };
 
   async function load() { R.d = await call("t_review", { p_class: R.cls }); }
   function draw() { if (S.tab !== "review") return; R.view === "spin" ? drawSpin() : drawPresent(); }
@@ -31,7 +32,7 @@
   function remainingStudents() { return R.d.students.filter(s => !s.done); }
   function remainingItems() { const done = new Set(R.d.done_items); return Array.from({ length: 50 }, (_, i) => i + 1).filter(n => !done.has(n)); }
   function drawSpin() {
-    stopPoll(); document.getElementById("rvtools").style.display = "none"; calc.hide();
+    stopPoll(); R.inkOn = false; document.getElementById("rvtools").style.display = "none"; calc.hide();
     const d = R.d, rs = remainingStudents(), ri = remainingItems(), done = new Set(d.done_items);
     app.innerHTML = `
       <div class="row" style="justify-content:space-between;margin-bottom:6px"><div><h1 style="margin:0">🎡 In-Class Review</h1>
@@ -157,7 +158,7 @@
     if ($("wbadd")) $("wbadd").onclick = () => wbSize(400);
     if ($("wbless")) $("wbless").onclick = () => wbSize(-400);
     $("pzo").onclick = () => zoom(-0.15); $("pzi").onclick = () => zoom(0.15); $("pfull").onclick = full;
-    document.getElementById("rvtools").style.display = "";
+    document.getElementById("rvtools").style.display = ""; R.inkOn = true;
     snapAxes(); setupInk(); setTool(R.tool);
     drawStat(); drawConf();
     stopPoll();
@@ -197,6 +198,31 @@
     box.innerHTML = `<div class="confbar"><b>Student confidence · ${tot} of ${N} rated</b>
       <div class="cbars">${CONF.map(([e, l, col], i) => `<div class="cb"><span>${e} ${l}</span><div class="meter" style="flex:1"><i style="width:${tot ? 100 * c[i] / tot : 0}%;background:${col}"></i></div><b>${c[i]}</b></div>`).join("")}</div></div>`;
   }
+
+  // ---------------- shared ink for other presenter screens ----------------
+  // Each screen keeps its own strokes and whiteboard height, keyed by name.
+  const inkStore = {}; let inkKey = "review";
+  function useInk(key) {
+    if (key === inkKey) return;
+    inkStore[inkKey] = { strokes: R.strokes, undo: R.undo, wbH: R.wbH };
+    const s = inkStore[key] || { strokes: [], undo: [], wbH: WB_H };
+    R.strokes = s.strokes; R.undo = s.undo; R.wbH = s.wbH; inkKey = key;
+  }
+  window.EOCInk = {
+    use: useInk,
+    // put stage() inside the element with id="rvstage" class="stage"
+    bar: () => `<div class="wbbar"><b>🧾 Whiteboard:</b>${WB_MODES.map(([k, l]) => `<button class="wbm ${R.wb === k ? "on" : ""}" data-wb="${k}">${l}</button>`).join("")}</div>`,
+    stage: () => wbHtml() + `<canvas id="ink"></canvas>`,
+    more: () => R.wb !== "off" ? `<div class="wbmore"><button class="btn alt sm" id="wbless">− Less space</button><button class="btn alt sm" id="wbadd">＋ More space</button></div>` : "",
+    wire(redraw) {
+      document.querySelectorAll("[data-wb]").forEach(b => b.onclick = () => { R.wb = b.dataset.wb; EOC.store.set("eoc_rv_wb", R.wb); redraw(); });
+      const a = document.getElementById("wbadd"), l = document.getElementById("wbless");
+      if (a) a.onclick = () => wbSize(400); if (l) l.onclick = () => wbSize(-400);
+      document.getElementById("rvtools").style.display = ""; R.inkOn = true; document.body.classList.add("rvpresent");
+      snapAxes(); setupInk(); setTool(R.tool);
+    },
+    hide() { setTool("cursor"); R.inkOn = false; document.getElementById("rvtools").style.display = "none"; },
+  };
 
   // ---------------- INK (pen / marker / eraser / laser) ----------------
   const DPR = () => window.devicePixelRatio || 1;
@@ -274,7 +300,7 @@
   document.getElementById("rvundo").onclick = undo;
   document.getElementById("rvclear").onclick = clearInk;
   document.addEventListener("keydown", e => {
-    if (S.tab !== "review" || R.view !== "present" || e.target.closest("input,select,textarea")) return;
+    if (!R.inkOn || e.target.closest("input,select,textarea")) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); return undo(); }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = { v: "cursor", escape: "cursor", p: "pen", h: "hl", e: "eraser", l: "laser" }[e.key.toLowerCase()];
