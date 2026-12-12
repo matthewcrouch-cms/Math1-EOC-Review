@@ -111,6 +111,8 @@ create table if not exists tm_grades (
   graded_at   timestamptz not null default now(),
   primary key (attempt_id, q_id)
 );
+-- auto = scored by the dashboard's checker (sure answers only); a teacher's own score is never replaced by it
+alter table tm_grades add column if not exists auto boolean not null default false;
 
 alter table tm_tests     enable row level security;
 alter table tm_questions enable row level security;
@@ -548,7 +550,7 @@ begin
         'score', tm__score(a.id), 'possible', tm__possible_att(a.id), 'pending', tm__pending(a.id),
         'correct', (select coalesce(jsonb_object_agg(q.id, tm__correct(q, a.answers -> q.id)), '{}') from tm_questions q
                      where q.test_id = a.test_id and q.kind = 'numeric' and (a.qorder->'q') ? q.id),
-        'grades', (select coalesce(jsonb_object_agg(g.q_id, jsonb_build_object('elements', g.elements, 'points', g.points, 'comment', g.comment, 'at', g.graded_at)), '{}')
+        'grades', (select coalesce(jsonb_object_agg(g.q_id, jsonb_build_object('elements', g.elements, 'points', g.points, 'comment', g.comment, 'at', g.graded_at, 'auto', g.auto)), '{}')
                      from tm_grades g where g.attempt_id = a.id)) order by st.last, st.first), '[]')
       from tm_attempts a join students st on st.id = a.student_id where a.test_id = p_test));
 end $$;
@@ -628,11 +630,34 @@ begin
   end if;
   if p_points < 0 or p_points > q.points then raise exception 'Points must be between 0 and %.', q.points; end if;
   begin el := coalesce(nullif(p_elements, ''), '{}')::jsonb; exception when others then el := '{}'; end;
-  insert into tm_grades(attempt_id, q_id, elements, points, comment, graded_at)
-  values (a.id, q.id, el, p_points, nullif(trim(coalesce(p_comment, '')), ''), now())
+  insert into tm_grades(attempt_id, q_id, elements, points, comment, graded_at, auto)
+  values (a.id, q.id, el, p_points, nullif(trim(coalesce(p_comment, '')), ''), now(), false)
   on conflict (attempt_id, q_id) do update set elements = excluded.elements, points = excluded.points,
-    comment = excluded.comment, graded_at = now();
+    comment = excluded.comment, graded_at = now(), auto = false;
   return jsonb_build_object('ok', true, 'score', tm__score(a.id), 'pending', tm__pending(a.id));
+end $$;
+
+-- Save the checker's scores for answers it is sure about, in one call. p_save = [{a, q, el, pts}], p_clear = [{a, q}].
+-- Only touches automatic grades: anything the teacher scored stays as it is.
+drop function if exists tm_teacher_autograde(text, text, text, text);
+create or replace function tm_teacher_autograde(p_token text, p_test text, p_save text, p_clear text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare x tm_tests := tm__own(p_token, p_test); rows jsonb; r jsonb; d jsonb; q tm_questions; n int := 0;
+begin
+  begin rows := coalesce(nullif(p_save, ''), '[]')::jsonb; d := coalesce(nullif(p_clear, ''), '[]')::jsonb; exception when others then raise exception 'Bad data.'; end;
+  delete from tm_grades g using jsonb_array_elements(d) e
+   where g.auto and g.attempt_id = (e->>'a')::bigint and g.q_id = e->>'q'
+     and exists (select 1 from tm_attempts a where a.id = g.attempt_id and a.test_id = p_test);
+  for r in select * from jsonb_array_elements(rows) loop
+    select * into q from tm_questions where id = r->>'q' and test_id = p_test and kind = 'frq';
+    continue when q.id is null or not exists (select 1 from tm_attempts a where a.id = (r->>'a')::bigint and a.test_id = p_test and a.status = 'submitted');
+    insert into tm_grades(attempt_id, q_id, elements, points, graded_at, auto)
+    values ((r->>'a')::bigint, q.id, coalesce(r->'el', '{}'), greatest(0, least(q.points, (r->>'pts')::numeric)), now(), true)
+    on conflict (attempt_id, q_id) do update set elements = excluded.elements, points = excluded.points, graded_at = now()
+      where tm_grades.auto;
+    n := n + 1;
+  end loop;
+  return jsonb_build_object('ok', true, 'saved', n);
 end $$;
 
 create or replace function tm_teacher_settings(p_token text, p_test text, p_settings jsonb) returns jsonb
@@ -672,4 +697,5 @@ grant execute on function tm_teacher_results(text, text) to anon, authenticated;
 grant execute on function tm_teacher_key(text, text, jsonb) to anon, authenticated;
 grant execute on function tm_teacher_edit(text, text, text) to anon, authenticated;
 grant execute on function tm_teacher_grade(text, bigint, text, text, numeric, text) to anon, authenticated;
+grant execute on function tm_teacher_autograde(text, text, text, text) to anon, authenticated;
 grant execute on function tm_teacher_settings(text, text, jsonb) to anon, authenticated;

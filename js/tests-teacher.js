@@ -136,7 +136,7 @@ async function tmPoll(t) {
 // ---- Results: release, scores, and how each question went (key can be changed; grades update)
 async function tmResults(t) {
   const body = document.getElementById("tmbody"); body.innerHTML = `<div class="card mutedtxt">Loading…</div>`;
-  let d; try { d = tmNormR(await rpc("tm_teacher_results", { p_token: S.tok, p_test: t.id })); } catch (e) { body.innerHTML = `<div class="card err">${esc(e.message)}</div>`; return; }
+  let d; try { d = await tmAutoGrade(t, tmNormR(await rpc("tm_teacher_results", { p_token: S.tok, p_test: t.id }))); } catch (e) { body.innerHTML = `<div class="card err">${esc(e.message)}</div>`; return; }
   if (!S.tmRsec) S.tmRsec = "all";
   const subs = d.attempts.filter(a => a.status === "submitted" && !a.is_test && (S.tmRsec === "all" || a.section === S.tmRsec));
   const avg = subs.length ? subs.reduce((p, a) => p + a.score / a.possible, 0) / subs.length * 100 : null;
@@ -209,40 +209,96 @@ function frqNum(t) {
   const m = x.match(/-?\d*\.?\d+(e-?\d+)?/); if (!m) return null;
   return x.slice(m.index + m[0].length).trim().startsWith("%") ? +m[0] / 100 : +m[0];
 }
+// A typed number is "clear" when there's exactly one value: "20", "x = 20 feet", "$25", "-5/2". Not "±20", "20 or -20", "twenty".
+function frqClear(t) {
+  let x = frqNorm(t).replace(/,(?=\d{3}\b)/g, "");
+  if (x.includes("=")) x = x.slice(x.lastIndexOf("=") + 1);
+  if (/±|\bor\b|\band\b/.test(x)) return false;
+  if (/^\s*\$?\s*-?\d*\.?\d+\s*\/\s*-?\d*\.?\d+\s*$/.test(x)) return true;
+  return (x.match(/\d*\.?\d+/g) || []).length === 1;
+}
+// Is a typed expression equivalent to the key? Compared by value at several points; form = "factored" | "standard" | null.
+function frqExpr(c, A) {
+  const raw = String(A[c.f] ?? "").trim(); if (!raw) return { ok: false, sure: true };
+  if (c.nocant && /can\s*(no|')?t|not\s+(be\s+)?(possible|factor|done)|prime|impossible/i.test(raw)) return { ok: false, sure: true };   // "cannot be done" on one that can
+  const vars = [...new Set((c.equiv.match(/[a-z]/gi) || []))], pts = [[1.37], [-2.61], [0.53], [3.19], [-0.77]].map(p => vars.map((_, i) => p[0] + i * 0.41));
+  const key = EOC.evalExpr(c.equiv, vars, pts), got = EOC.evalExpr(raw.replace(/\s*=\s*0\s*$/, ""), vars, pts);
+  if (!key) return { ok: false, sure: false };
+  if (!got) return { ok: false, sure: false };                       // couldn't read it: you decide
+  const same = key.every((k, i) => Math.abs(k - got[i]) <= 1e-6 * Math.max(1, Math.abs(k)));
+  if (!same) return { ok: false, sure: true };
+  const s = frqNorm(raw).replace(/\s+/g, "").replace(/=0$/, "");
+  const form = c.form === "factored" ? /^-?\d*\.?\d*(\([^()]+\)){2}$|^-?\d*\.?\d*\([^()]+\)\^2$/.test(s.replace(/\*/g, ""))
+    : c.form === "standard" ? !/[()]/.test(s) : true;
+  return { ok: form, sure: form };                                  // right value but unusual form: you decide
+}
+// Checks: num{f,min,max} numin{f?,min,max} re{re,f?,sure?} eq{f,v} has{f,v} lacks{f,v} set{f|fs,v,tol} expr{f,equiv,form} all[] any[]
+// Each gives {ok, sure}. Only "sure" results are scored automatically; anything else waits for the teacher.
 function frqEval(n, A) {
-  const keys = f => f ? [f] : Object.keys(A);
+  const keys = f => f ? [f] : Object.keys(A), blank = f => !String(A[f] ?? "").trim();
+  const NO = { ok: false, sure: true, ev: [] }, ASK = { ok: false, sure: false, ev: [] };
   const inR = (v, c) => v != null && !isNaN(v) && (c.min != null ? v >= c.min - 1e-9 && v <= c.max + 1e-9 : Math.abs(v - c.v) <= (c.tol || 0) + 1e-9);
-  if (n.num) { const v = A[n.num.f]; if (v == null || !String(v).trim()) return { ok: false, sure: true, ev: [] };
-    return { ok: inR(frqNum(v), n.num), sure: true, ev: [] }; }
+  if (n.num) { if (blank(n.num.f)) return NO; const v = frqNum(A[n.num.f]);
+    if (v == null || !frqClear(A[n.num.f])) return Object.assign({}, ASK, { ok: inR(v, n.num) });
+    return { ok: inR(v, n.num), sure: true, ev: [] }; }
   if (n.set) {   // numbers in these boxes match these values, in any order (e.g. two solutions)
-    const got = (n.set.f ? String(A[n.set.f] || "").split(",").filter(t => t.trim()) : n.set.fs.map(f => A[f])).map(frqNum), left = n.set.v.slice();
-    if (got.length !== left.length || got.some(v => v == null || isNaN(v))) return { ok: false, sure: true, ev: [] };
-    for (const g of got) { const i = left.findIndex(v => Math.abs(v - g) <= (n.set.tol || 0) + 1e-9); if (i < 0) return { ok: false, sure: true, ev: [] }; left.splice(i, 1); }
+    const raw = n.set.f ? String(A[n.set.f] || "").split(",").filter(t => t.trim()) : n.set.fs.map(f => A[f]).filter(t => String(t ?? "").trim());
+    if (!raw.length) return NO;
+    if (raw.some(t => frqNum(t) == null || !frqClear(t))) return ASK;
+    const got = raw.map(frqNum), left = n.set.v.slice();
+    if (got.length !== left.length) return NO;
+    for (const g of got) { const i = left.findIndex(v => Math.abs(v - g) <= (n.set.tol || 0) + 1e-9); if (i < 0) return NO; left.splice(i, 1); }
     return { ok: true, sure: true, ev: [] }; }
   if (n.has || n.lacks) {   // "select all": is this option checked? (a blank answer earns no "does not select" points)
     const c = n.has || n.lacks, picked = String(A[c.f] || "").split(", ").filter(Boolean), on = picked.includes(c.v);
     return { ok: n.has ? on : picked.length > 0 && !on, sure: true, ev: [] }; }
   if (n.eq) return { ok: String(A[n.eq.f] || "").trim().toLowerCase() === String(n.eq.v).toLowerCase(), sure: true, ev: [] };
+  if (n.expr) return Object.assign({ ev: [] }, frqExpr(n.expr, A));
   if (n.numin || n.re) {
+    const fs = keys((n.numin || n).f); if (fs.every(blank)) return NO;      // nothing written: no credit
     const ev = []; let ok = false;
-    for (const f of keys((n.numin || n).f)) { const t = frqNorm(A[f]); if (!t) continue;
+    for (const f of fs) { const t = frqNorm(A[f]); if (!t) continue;
       if (n.re) { const m = t.match(new RegExp(n.re, "i")); if (m) { ok = true; ev.push({ f, s: m.index, e: m.index + m[0].length }); } }
       else for (const m of t.matchAll(/-?\d*\.?\d+/g)) { if (inR(+m[0], n.numin)) { ok = true; ev.push({ f, s: m.index, e: m.index + m[0].length }); break; } } }
-    return { ok, sure: false, ev };
+    return { ok, sure: !!(n.re && n.sure), ev };
   }
-  const rs = (n.all || n.any).map(c => frqEval(c, A));
-  if (n.all) { const ok = rs.every(r => r.ok); return { ok, sure: ok ? rs.every(r => r.sure) : rs.filter(r => !r.ok).every(r => r.sure), ev: ok ? rs.flatMap(r => r.ev) : [] }; }
-  const oks = rs.filter(r => r.ok);
-  return oks.length ? { ok: true, sure: oks.some(r => r.sure), ev: oks.flatMap(r => r.ev) } : { ok: false, sure: rs.every(r => r.sure), ev: [] };
+  const rs = (n.all || n.any).map(c => frqEval(c, A)), ev = rs.filter(r => r.ok).flatMap(r => r.ev);
+  if (n.all) {
+    if (rs.some(r => !r.ok && r.sure)) return NO;                         // a required piece is definitely wrong
+    return rs.every(r => r.ok) ? { ok: true, sure: rs.every(r => r.sure), ev } : ASK;
+  }
+  if (rs.some(r => r.ok && r.sure)) return { ok: true, sure: true, ev };
+  if (rs.every(r => !r.ok && r.sure)) return NO;
+  return { ok: rs.some(r => r.ok), sure: false, ev };
 }
 function frqSuggest(q, A) {
   A = A || {};
   const els = ((q.answer || {}).elements || []).map(e => { const r = frqEval(e.check || {}, A); return Object.assign({}, e, r, { st: r.ok ? (r.sure ? "auto" : "found") : (r.sure ? "miss" : "nf") }); });
   return { els, pts: els.reduce((p, e) => p + (e.ok ? +e.pts : 0), 0), allSure: els.every(e => e.sure), blank: !Object.keys(A).length };
 }
+// Score every answer the checker is sure about (check boxes, number boxes, solutions, typed expressions, blanks).
+// Runs whenever Results or Grade opens. Grades you gave yourself are never changed; automatic ones follow key edits.
+async function tmAutoGrade(t, d) {
+  const frqs = d.questions.filter(q => q.kind === "frq" && !q.removed), rows = [], dels = [];
+  for (const a of d.attempts) {
+    if (a.status !== "submitted") continue;
+    for (const q of frqs) {
+      if (!(a.qids || []).includes(q.id)) continue;
+      const g = a.grades[q.id]; if (g && !g.auto) continue;
+      const sg = frqSuggest(q, a.answers[q.id]);
+      if (sg.allSure) {
+        const el = Object.fromEntries(sg.els.map(e => [e.id, e.ok ? +e.pts : 0]));
+        if (!g || +g.points !== sg.pts || JSON.stringify(g.elements) !== JSON.stringify(el)) rows.push({ a: a.id, q: q.id, el, pts: sg.pts });
+      } else if (g) dels.push({ a: a.id, q: q.id });
+    }
+  }
+  if (!rows.length && !dels.length) return d;
+  await rpc("tm_teacher_autograde", { p_token: S.tok, p_test: t.id, p_save: JSON.stringify(rows), p_clear: JSON.stringify(dels) });
+  return tmNormR(await rpc("tm_teacher_results", { p_token: S.tok, p_test: t.id }));
+}
 async function tmGrade(t) {
   const body = document.getElementById("tmbody"); body.innerHTML = `<div class="card mutedtxt">Loading…</div>`;
-  let d; try { d = tmNormR(await rpc("tm_teacher_results", { p_token: S.tok, p_test: t.id })); } catch (e) { body.innerHTML = `<div class="card err">${esc(e.message)}</div>`; return; }
+  let d; try { d = await tmAutoGrade(t, tmNormR(await rpc("tm_teacher_results", { p_token: S.tok, p_test: t.id }))); } catch (e) { body.innerHTML = `<div class="card err">${esc(e.message)}</div>`; return; }
   S.tmGd = d; tmGradeDraw(t);
 }
 function tmGradeDraw(t) {
@@ -250,13 +306,15 @@ function tmGradeDraw(t) {
   const frqs = d.questions.filter(q => q.kind === "frq" && !q.removed).sort((a, b) => a.sort - b.sort || a.version.localeCompare(b.version));
   if (!frqs.length) { body.innerHTML = `<div class="card mutedtxt">This test has no free-response questions.</div>`; return; }
   const parts = [...new Set(frqs.map(q => q.label))];
-  if (!S.tmGq || !parts.includes(S.tmGq)) S.tmGq = parts[0];
   if (!S.tmRsec) S.tmRsec = "all"; if (!S.tmGf) S.tmGf = "todo";
-  const pq = frqs.filter(x => x.label === S.tmGq), multiV = pq.length > 1;     // this part's versions (A, B, …)
-  const q = pq[0];
   const subs = d.attempts.filter(a => a.status === "submitted" && (S.tmRsec === "all" || a.section === S.tmRsec));
   const qOf = (a, lab) => frqs.find(x => x.label === (lab || S.tmGq) && (a.qids || []).includes(x.id));   // the version this student got
   const took = lab => subs.filter(a => qOf(a, lab));
+  const left = lab => took(lab).filter(a => !a.grades[qOf(a, lab).id]).length;               // still needs the teacher
+  const autoN = lab => took(lab).filter(a => (a.grades[qOf(a, lab).id] || {}).auto).length;
+  if (!S.tmGq || !parts.includes(S.tmGq)) S.tmGq = parts.find(l => left(l)) || parts[0];      // open on the first part that needs you
+  const pq = frqs.filter(x => x.label === S.tmGq), multiV = pq.length > 1;     // this part's versions (A, B, …)
+  const q = pq[0];
   const all = took();
   const hash = a => { let h = 7; for (const c of String(a.id) + S.tmGq) h = (h * 31 + c.charCodeAt(0)) % 100003; return h; };
   let list = all.slice().sort(S.tmBlind ? (a, b) => hash(a) - hash(b) : (a, b) => a.section.localeCompare(b.section) || a.last.localeCompare(b.last));
@@ -301,7 +359,7 @@ function tmGradeDraw(t) {
     const pts = g ? +g.points : sg.pts;
     return `<div class="gcard ${g ? "done" : ""}" data-att="${a.id}"><div class="gh">
         <b>${S.tmBlind ? `Response #${num.get(a.id)}` : `${esc(a.last)}, ${esc(a.first)}`}</b>${S.tmBlind ? "" : ` <span class="tag sec">${esc(tmCls(a.section))}</span>`}${a.is_test ? " <span class='mutedtxt'>(test student)</span>" : ""}${multiV ? ` <span class="tag sec" title="Which version of this question the student got">Version ${esc(q.version)}</span>` : ""}
-        <span style="margin-left:auto">${g ? `<span class="tmst sub">Graded ${fmtN(g.points)}/${fmtN(q.points)}</span>` : `<span class="tmst ns">Suggested ${fmtN(sg.pts)}/${fmtN(q.points)}</span>`}</span></div>
+        <span style="margin-left:auto">${g ? (g.auto ? `<span class="tmst act" title="Scored automatically: every rubric line was checked from an answer box. Change it below if you disagree.">⚡ Auto-scored ${fmtN(g.points)}/${fmtN(q.points)}</span>` : `<span class="tmst sub">Graded ${fmtN(g.points)}/${fmtN(q.points)}</span>`) : `<span class="tmst ns">Suggested ${fmtN(sg.pts)}/${fmtN(q.points)}</span>`}</span></div>
       <div class="ggrid"><div class="gresp">${resp(a, sg)}</div>
         <div class="grub">${sg.els.map(e => `<label><input type="checkbox" data-el="${esc(e.id)}" data-pts="${e.pts}" ${on(e) ? "checked" : ""}>
             <span><b>${fmtN(e.pts)}</b> · ${esc(e.label)}${sg.blank ? "" : `<span class="why ${e.st}">${why[e.st]}</span>`}</span></label>`).join("")}
@@ -313,8 +371,9 @@ function tmGradeDraw(t) {
   body.innerHTML = `
     <div class="card rtools"><div class="rrow" style="margin-top:0;align-items:flex-start"><span class="rlab">Part</span><div class="gpart">
       ${[...new Set(parts.map(l => l.split("(")[0]))].map(fq => `<div class="gfrq">${parts.some(l => l.split("(")[0] === fq && l.includes("(")) ? `<b>#${esc(fq)}</b>` : ""}${parts.filter(l => l.split("(")[0] === fq).map(lab => {
-        const tk = took(lab), gd = tk.filter(a => a.grades[qOf(a, lab).id]).length, done = gd === tk.length && tk.length;
-        return `<button data-gq="${esc(lab)}" class="${lab === S.tmGq ? "on" : ""} ${done ? "done" : ""}" title="${gd} of ${tk.length} graded">${esc(lab.includes("(") ? "(" + lab.split("(")[1] : "#" + lab)} <small>${done ? "✓" : `${gd}/${tk.length}`}</small></button>`; }).join("")}</div>`).join("")}</div></div>
+        const tk = took(lab), lf = left(lab), au = autoN(lab), done = !lf && tk.length, allAuto = done && au === tk.length;
+        return `<button data-gq="${esc(lab)}" class="${lab === S.tmGq ? "on" : ""} ${done ? "done" : ""} ${allAuto ? "auto" : ""}" title="${tk.length - lf} of ${tk.length} scored${au ? ` (${au} automatically)` : ""}">${esc(lab.includes("(") ? "(" + lab.split("(")[1] : "#" + lab)} <small>${allAuto ? "⚡" : done ? "✓" : `${lf} left`}</small></button>`; }).join("")}</div>`).join("")}</div></div>
+      <div class="rrow"><span class="rlab"></span><span class="mutedtxt" style="font-size:.85rem">⚡ = scored automatically (check boxes, number boxes, solutions, factored and simplified expressions, blanks). Parts with work or explanations wait for you. Click a part to review or change anything.</span></div>
       <div class="rrow"><span class="rlab">Class</span><div class="chips">
         <button class="tmchip ${S.tmRsec === "all" ? "on" : ""}" data-rsec="all">All</button>
         ${t.windows.map(w => `<button class="tmchip ${S.tmRsec === w.section ? "on" : ""}" data-rsec="${esc(w.section)}">${esc(w.label)}</button>`).join("")}</div>
@@ -327,7 +386,7 @@ function tmGradeDraw(t) {
           : `<div style="font-size:.95rem">${q.prompt}</div>`}</div>
       <div class="row" style="gap:6px">${easy.length ? `<button class="btn" id="gacc" title="Only responses where every rubric line was checked from an answer box (green ✓ / red ✗), with nothing to read">✓ Accept ${easy.length} clear-cut suggestion${easy.length === 1 ? "" : "s"}</button>` : ""}
         ${ungr.length > easy.length ? `<button class="btn alt" id="gaccall" title="Confirms the suggested score for every response not graded yet. Read the yellow highlights first.">Accept all ${ungr.length} suggestions</button>` : ""}</div></div>
-      <p class="mutedtxt" style="margin:8px 0 0;font-size:.88rem">Checks are suggestions. <b style="color:#2E7D32">✓ auto</b> = number in the answer box matched the key. <b style="color:#B34A00">✓? found</b> = matching work spotted (highlighted in yellow). <b style="color:#7A8A99">? didn't find</b> = read it yourself; students say things many ways. Nothing counts until you confirm it.</p></div>
+      <p class="mutedtxt" style="margin:8px 0 0;font-size:.88rem">${autoN() ? `<b>${autoN()} answer${autoN() === 1 ? " was" : "s were"} scored automatically</b>${S.tmGf === "todo" ? " and are hidden here (click <b>All</b> to see them)" : ""}. ` : ""}<b style="color:#2E7D32">✓ auto</b> = checked from an answer box. <b style="color:#B34A00">✓? found</b> = matching work spotted (highlighted in yellow). <b style="color:#7A8A99">? didn't find</b> = read it yourself; students say things many ways. Lines marked ✓? or ? count only when you confirm.</p></div>
     <div id="glist">${list.map(card).join("") || `<div class="card mutedtxt">${all.length ? "Everything here is graded. ✓ Click <b>All</b> to review." : "No submitted responses yet."}</div>`}</div>`;
   body.querySelectorAll("[data-gq]").forEach(b => b.onclick = () => { S.tmGq = b.dataset.gq; tmGradeDraw(t); window.scrollTo(0, 0); });
   body.querySelectorAll("[data-rsec]").forEach(b => b.onclick = () => { S.tmRsec = b.dataset.rsec; tmGradeDraw(t); });
@@ -368,7 +427,7 @@ function tmGradeDraw(t) {
 // ---- Questions: every slot with its versions side by side, key highlighted. Edit wording, points, rubric lines; remove (throw out) questions.
 async function tmQuestions(t) {
   const body = document.getElementById("tmbody"); body.innerHTML = `<div class="card mutedtxt">Loading…</div>`;
-  let d; try { d = tmNormR(await rpc("tm_teacher_results", { p_token: S.tok, p_test: t.id })); } catch (e) { body.innerHTML = `<div class="card err">${esc(e.message)}</div>`; return; }
+  let d; try { d = await tmAutoGrade(t, tmNormR(await rpc("tm_teacher_results", { p_token: S.tok, p_test: t.id }))); } catch (e) { body.innerHTML = `<div class="card err">${esc(e.message)}</div>`; return; }
   S.tmQd = d; tmQuestionsDraw(t);
 }
 function tmQuestionsDraw(t) {
