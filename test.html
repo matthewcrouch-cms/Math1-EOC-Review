@@ -97,6 +97,16 @@
   .syms button{min-width:34px;height:30px;border:1.5px solid #C9D7E2;background:#fff;border-radius:7px;font-size:.95rem;font-weight:600;color:var(--ink);padding:0 6px}
   .syms button:hover{border-color:var(--blue);background:var(--blue-lt)}
   .fnum{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .wl{display:flex;gap:8px;align-items:center;margin:0 0 6px}
+  .wl span{width:22px;flex:none;text-align:right;color:var(--muted);font-size:.85rem;font-weight:700}
+  .wl input{flex:1;min-width:0;font:inherit;font-size:1rem;padding:8px 10px;border:1.5px solid #C9D7E2;border-radius:8px}
+  .wl input:focus,.nums input:focus{outline:none;border-color:var(--blue-dk);box-shadow:0 0 0 3px var(--blue-lt)}
+  .addl{background:#fff;border:1.5px dashed #9FB3C4;border-radius:8px;padding:5px 12px;font-weight:700;font-size:.88rem;color:var(--blue-dk);margin-left:30px}
+  .addl:hover{border-color:var(--blue);background:var(--blue-lt)}
+  .nums{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .nums .num{width:140px}
+  .nums .or{font-weight:700;color:var(--muted)}
+  .nums .addl{margin-left:4px}
   .fnum label{font-weight:700;font-size:.95rem}
   .fch{display:flex;gap:8px;flex-wrap:wrap}
   .fch button{border:1.5px solid #C9D7E2;background:#fff;border-radius:10px;padding:8px 18px;font-weight:700;color:var(--ink)}
@@ -336,6 +346,19 @@ function frqHTML(q, v) {
     if (x.type === "text") return `<div class="ff"><label for="f_${esc(x.id)}">${esc(x.label || "Your answer")}</label>
       <div class="syms" data-for="f_${esc(x.id)}">${SYMS.map(c => `<button type="button" data-sym="${esc(c)}" title="Insert ${esc(c)}">${esc(c)}</button>`).join("")}</div>
       <textarea class="fta" id="f_${esc(x.id)}" data-f="${esc(x.id)}" rows="${+x.rows || 4}"${+x.rows && +x.rows <= 2 ? ` style="min-height:${+x.rows === 1 ? 48 : 72}px"` : ""} maxlength="3000" spellcheck="true">${esc(v[x.id] || "")}</textarea></div>`;
+    if (x.type === "lines") {      // work lines: one step per line
+      const ls = String(v[x.id] || "").split("\n"), n = Math.max(+x.lines || 3, ls.length);
+      return `<div class="ff"><span class="fl">${esc(x.label || "Your work")}</span>
+        <div class="syms" data-for="">${SYMS.map(c => `<button type="button" data-sym="${esc(c)}" title="Insert ${esc(c)}">${esc(c)}</button>`).join("")}</div>
+        <div data-lines="${esc(x.id)}">${Array.from({ length: n }, (_, i) => lineHTML(x.id, i, ls[i])).join("")}</div>
+        <button type="button" class="addl" data-addline="${esc(x.id)}">+ Add a line</button></div>`;
+    }
+    if (x.type === "nums") {       // one or more numbers (e.g. solutions); students add boxes themselves
+      const vs = String(v[x.id] || "").split(",").map(t => t.trim()).filter(Boolean); if (!vs.length) vs.push("");
+      return `<div class="ff"><span class="fl">${esc(x.label || "Answer")}</span>
+        <div class="nums" data-nums="${esc(x.id)}">${vs.map((t, i) => numsHTML(x, i, t)).join("")}
+        <button type="button" class="addl" data-addnum="${esc(x.id)}">+ Add another ${esc(x.more || "answer")}</button></div></div>`;
+    }
     if (x.type === "num") return `<div class="ff fnum"><label for="f_${esc(x.id)}">${esc(x.label || "Answer")}</label>
       <input class="num" id="f_${esc(x.id)}" data-f="${esc(x.id)}" autocomplete="off" maxlength="40" value="${esc(v[x.id] || "")}"> ${esc(x.suffix || "")}</div>`;
     if (x.type === "choice") return `<div class="ff"><span class="fl">${esc(x.label || "")}</span><div class="fch">${(x.options || []).map(o =>
@@ -348,6 +371,8 @@ function frqHTML(q, v) {
     return "";
   }).join("");
 }
+const lineHTML = (id, i, t) => `<div class="wl"><span>${i + 1}</span><input data-line="${esc(id)}" autocomplete="off" maxlength="200" aria-label="Line ${i + 1}" value="${esc(t || "")}"></div>`;
+const numsHTML = (x, i, t) => `${i ? `<span class="or">or</span>` : ""}<span class="fnum"><label>${esc(x.prefix || "")}</label><input class="num" data-numv="${esc(x.id)}" autocomplete="off" maxlength="30" aria-label="${esc(x.label || "Answer")} ${i + 1}" value="${esc(t || "")}"></span>`;
 function frqSet(q, fid, val) {
   const o = Object.assign({}, T.st.answers[q.id] || {});
   if (val && String(val).trim()) o[fid] = String(val); else delete o[fid];
@@ -357,6 +382,23 @@ function frqWire(q) {
   frqIds.add(q.id);
   let last = null;
   app.querySelectorAll("[data-f]").forEach(el => { el.oninput = () => frqSet(q, el.dataset.f, el.value); el.onfocus = () => { last = el; }; });
+  // work lines: stored as one text with a line break between steps
+  const saveLines = id => frqSet(q, id, [...app.querySelectorAll(`[data-line="${CSS.escape(id)}"]`)].map(i => i.value.trimEnd()).join("\n").replace(/\n+$/, ""));
+  const wireLine = el => { el.oninput = () => saveLines(el.dataset.line); el.onfocus = () => { last = el; };
+    el.onkeydown = e => { if (e.key !== "Enter") return; e.preventDefault();
+      const all = [...app.querySelectorAll(`[data-line="${CSS.escape(el.dataset.line)}"]`)], k = all.indexOf(el);
+      if (k < all.length - 1) all[k + 1].focus(); else addLine(el.dataset.line); }; };
+  const addLine = id => { const box = app.querySelector(`[data-lines="${CSS.escape(id)}"]`), n = box.children.length;
+    box.insertAdjacentHTML("beforeend", lineHTML(id, n, "")); const el = box.lastElementChild.querySelector("input"); wireLine(el); el.focus(); };
+  app.querySelectorAll("[data-line]").forEach(wireLine);
+  app.querySelectorAll("[data-addline]").forEach(b => b.onclick = () => addLine(b.dataset.addline));
+  // several numbers (solutions): stored as "4, 0"
+  const fieldOf = id => ((q.spec || {}).fields || []).find(f => f.id === id) || {};
+  const saveNums = id => frqSet(q, id, [...app.querySelectorAll(`[data-numv="${CSS.escape(id)}"]`)].map(i => i.value.replace(/,/g, "").trim()).filter(Boolean).join(", "));
+  const wireNum = el => { el.oninput = () => saveNums(el.dataset.numv); el.onfocus = () => { last = el; }; };
+  app.querySelectorAll("[data-numv]").forEach(wireNum);
+  app.querySelectorAll("[data-addnum]").forEach(b => b.onclick = () => { const id = b.dataset.addnum, n = app.querySelectorAll(`[data-numv="${CSS.escape(id)}"]`).length;
+    if (n >= 6) return; b.insertAdjacentHTML("beforebegin", numsHTML(fieldOf(id), n, "")); const all = app.querySelectorAll(`[data-numv="${CSS.escape(id)}"]`), el = all[all.length - 1]; wireNum(el); el.focus(); });
   app.querySelectorAll("[data-fc]").forEach(b => b.onclick = () => {
     const on = !b.classList.contains("sel");
     app.querySelectorAll(`[data-fc="${CSS.escape(b.dataset.fc)}"]`).forEach(x => x.classList.remove("sel"));
@@ -373,11 +415,13 @@ function frqWire(q) {
   app.querySelectorAll("[data-sym]").forEach(b => {
     b.onmousedown = e => e.preventDefault();          // keep the cursor in the box
     b.onclick = () => {
-      const ta = document.getElementById(b.parentNode.dataset.for); if (!ta) return;
+      const own = b.parentNode.dataset.for ? document.getElementById(b.parentNode.dataset.for) : null;
+      const grp = b.parentNode.parentNode;     // work lines: the line you were last in (or the first one)
+      const ta = own || (last && grp.contains(last) ? last : grp.querySelector("[data-line]")); if (!ta) return;
       const a = ta.selectionStart ?? ta.value.length, z = ta.selectionEnd ?? a;
       ta.value = ta.value.slice(0, a) + b.dataset.sym + ta.value.slice(z);
       ta.focus(); ta.selectionStart = ta.selectionEnd = a + b.dataset.sym.length;
-      frqSet(q, ta.dataset.f, ta.value);
+      ta.dispatchEvent(new Event("input"));
     };
   });
 }

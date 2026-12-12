@@ -207,8 +207,8 @@ function frqEval(n, A) {
   if (n.num) { const v = A[n.num.f]; if (v == null || !String(v).trim()) return { ok: false, sure: true, ev: [] };
     return { ok: inR(frqNum(v), n.num), sure: true, ev: [] }; }
   if (n.set) {   // numbers in these boxes match these values, in any order (e.g. two solutions)
-    const got = n.set.fs.map(f => frqNum(A[f])), left = n.set.v.slice();
-    if (got.some(v => v == null || isNaN(v))) return { ok: false, sure: true, ev: [] };
+    const got = (n.set.f ? String(A[n.set.f] || "").split(",").filter(t => t.trim()) : n.set.fs.map(f => A[f])).map(frqNum), left = n.set.v.slice();
+    if (got.length !== left.length || got.some(v => v == null || isNaN(v))) return { ok: false, sure: true, ev: [] };
     for (const g of got) { const i = left.findIndex(v => Math.abs(v - g) <= (n.set.tol || 0) + 1e-9); if (i < 0) return { ok: false, sure: true, ev: [] }; left.splice(i, 1); }
     return { ok: true, sure: true, ev: [] }; }
   if (n.has || n.lacks) {   // "select all": is this option checked? (a blank answer earns no "does not select" points)
@@ -271,7 +271,11 @@ function tmGradeDraw(t) {
       return e.ok ? "ok" : "no"; };
     if (sg.blank) return `<span class="blank">Left blank</span>`;
     return fields.map(f => {
-      if (f.type === "text") return `<div class="fl">${esc(f.label || "")}</div><div class="tx">${A[f.id] ? hl(f.id, A[f.id]) : `<span class="blank">blank</span>`}</div>`;
+      if (f.type === "text" || f.type === "lines") return `<div class="fl">${esc(f.label || (f.type === "lines" ? "Work" : ""))}</div><div class="tx">${A[f.id] ? hl(f.id, A[f.id]) : `<span class="blank">blank</span>`}</div>`;
+      if (f.type === "nums") { const findSet = ch => !ch ? null : ch.set && ch.set.f === f.id ? ch : [...(ch.all || []), ...(ch.any || [])].map(findSet).find(Boolean) || null;
+        const sc = sg.els.map(e => findSet(e.check)).find(Boolean), vals = String(A[f.id] || "").split(",").map(t => t.trim()).filter(Boolean);
+        return `<div class="fl">${esc(f.label || "")}</div>${vals.length ? `<div class="row" style="gap:4px">${vals.map(t => { const v = frqNum(t), ok = sc && v != null && sc.set.v.some(x => Math.abs(x - v) <= (sc.set.tol || 0) + 1e-9);
+          return `<span class="nv ${sc ? (ok ? "ok" : "no") : ""}">${esc(t)}</span>`; }).join(`<span class="mutedtxt">or</span>`)}</div>` : `<span class="blank">blank</span>`}`; }
       if (f.type === "num") return `<div class="fl">${esc(f.label || "")}</div>${A[f.id] ? `<span class="nv ${numOk(f.id)}">${hl(f.id, A[f.id])}</span> ${esc(f.suffix || "")}` : `<span class="blank">blank</span>`}`;
       if (f.type === "checks") { const sel = String(A[f.id] || "").split(", ").filter(Boolean), keyOn = (f.options || []).filter(o => sg.els.some(e => e.check && e.check.has && e.check.has.f === f.id && e.check.has.v === o));
         const hasKey = sg.els.some(e => e.check && (e.check.has || e.check.lacks));
