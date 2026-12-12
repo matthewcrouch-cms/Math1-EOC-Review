@@ -5,3 +5,4 @@ supabase/released_keys.sql
 supabase/update-*.sql
 supabase/released_answers.sql
 supabase/twins.sql
+supabase/test-*.sql

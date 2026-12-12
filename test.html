@@ -271,7 +271,7 @@ function render() {
   const q = qs[T.i], v = st.answers[q.id];
   const prevCtx = T.i > 0 && qs[T.i - 1].grp && qs[T.i - 1].grp === q.grp;
   app.innerHTML = `<div class="card">
-    <div class="qhead"><span class="qnum">${multiPart() ? `<span class="sect">Section ${ROMAN[T.st.part]}</span>` : ""}${q.kind === "frq" ? `<span class="fhead">Free Response ${esc(q.label || "")} <span class="pts">${fmt(q.points)} point${+q.points === 1 ? "" : "s"}</span></span>` : `Question ${T.i + 1} of ${qs.length}`}</span>
+    <div class="qhead"><span class="qnum">${multiPart() ? `<span class="sect">Section ${ROMAN[T.st.part]}</span>` : ""}${q.label ? `<span class="fhead">Question ${esc(q.label)}${q.points ? ` <span class="pts">${fmt(q.points)} point${+q.points === 1 ? "" : "s"}</span>` : ""}</span>` : `Question ${T.i + 1} of ${qs.length}`}</span>
       <span style="display:flex;gap:8px">${annHas(q) ? `<button class="clrmarks" id="clr" title="Remove your highlights, notes, and cross-outs on this question">🧽 Clear my marks</button>` : ""}
       <button class="flag ${T.flags[q.id] ? "on" : ""}" id="flag">${T.flags[q.id] ? "🚩 Marked for review" : "🏳️ Mark for review"}</button></span></div>
     ${T.i === 0 && !T.tipSeen ? `<div class="tip">✏️ Select words to <span class="k">highlight</span> or add a 📝 note · tap ⊘ to cross out a choice</div>` : ""}
@@ -328,7 +328,7 @@ function reviewScreen() {
 
 // ---------------- free response: answer boxes ----------------
 const frqIds = new Set();
-const qlab = (q, k) => q.kind === "frq" && q.label ? esc(q.label.replace(/[()]/g, "")) : k + 1;
+const qlab = (q, k) => q.label ? esc(q.label.replace(/[()]/g, "")) : k + 1;
 const SYMS = ["√", "²", "³", "^", "π", "±", "≤", "≥", "≠", "≈", "×", "÷", "−", "→", "∞", "|"];
 function frqHTML(q, v) {
   const f = (q.spec && q.spec.fields) || [];

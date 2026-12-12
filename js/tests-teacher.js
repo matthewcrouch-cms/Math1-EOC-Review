@@ -178,7 +178,7 @@ async function tmResults(t) {
 
 
 // ---- Grade FRQs: rubric checklist with auto-suggestions; the teacher confirms every score
-// Rubric checks (from the private question file): num{f,min,max}, numin{f?,min,max}, re{re,f?}, eq{f,v}, all[], any[]
+// Rubric checks (from the private question file): num{f,min,max}, numin{f?,min,max}, re{re,f?}, eq{f,v}, has{f,v}, lacks{f,v}, all[], any[]
 const frqNorm = t => String(t ?? "").toLowerCase().replace(/[−–—]/g, "-").replace(/[×·]/g, "*").replace(/÷/g, "/").replace(/≈/g, "=");   // same length, so highlights line up
 function frqNum(t) {
   let x = frqNorm(t).replace(/,(?=\d{3}\b)/g, "");
@@ -192,6 +192,9 @@ function frqEval(n, A) {
   const inR = (v, c) => v != null && !isNaN(v) && (c.min != null ? v >= c.min - 1e-9 && v <= c.max + 1e-9 : Math.abs(v - c.v) <= (c.tol || 0) + 1e-9);
   if (n.num) { const v = A[n.num.f]; if (v == null || !String(v).trim()) return { ok: false, sure: true, ev: [] };
     return { ok: inR(frqNum(v), n.num), sure: true, ev: [] }; }
+  if (n.has || n.lacks) {   // "select all": is this option checked? (a blank answer earns no "does not select" points)
+    const c = n.has || n.lacks, picked = String(A[c.f] || "").split(", ").filter(Boolean), on = picked.includes(c.v);
+    return { ok: n.has ? on : picked.length > 0 && !on, sure: true, ev: [] }; }
   if (n.eq) return { ok: String(A[n.eq.f] || "").trim().toLowerCase() === String(n.eq.v).toLowerCase(), sure: true, ev: [] };
   if (n.numin || n.re) {
     const ev = []; let ok = false;
@@ -247,7 +250,9 @@ function tmGradeDraw(t) {
     return fields.map(f => {
       if (f.type === "text") return `<div class="fl">${esc(f.label || "")}</div><div class="tx">${A[f.id] ? hl(f.id, A[f.id]) : `<span class="blank">blank</span>`}</div>`;
       if (f.type === "num") return `<div class="fl">${esc(f.label || "")}</div>${A[f.id] ? `<span class="nv ${numOk(f.id)}">${hl(f.id, A[f.id])}</span> ${esc(f.suffix || "")}` : `<span class="blank">blank</span>`}`;
-      if (f.type === "checks") return `<div class="fl">${esc(f.label || "")}</div>${A[f.id] ? `<span class="nv ${numOk(f.id) || (sg.els.find(e => e.check && e.check.eq && e.check.eq.f === f.id) || {}).ok === true ? "ok" : sg.els.some(e => e.check && e.check.eq && e.check.eq.f === f.id) ? "no" : ""}">${esc(A[f.id])}</span>` : `<span class="blank">none checked</span>`}`;
+      if (f.type === "checks") { const sel = String(A[f.id] || "").split(", ").filter(Boolean), keyOn = (f.options || []).filter(o => sg.els.some(e => e.check && e.check.has && e.check.has.f === f.id && e.check.has.v === o));
+        const hasKey = sg.els.some(e => e.check && (e.check.has || e.check.lacks));
+        return `<div class="fl">${esc(f.label || "")}</div>${sel.length ? `<div class="row" style="gap:4px">${(f.options || []).filter(o => sel.includes(o)).map(o => `<span class="nv ${hasKey ? (keyOn.includes(o) ? "ok" : "no") : ""}">${esc(o)}</span>`).join("")}</div>` : `<span class="blank">none checked</span>`}`; }
       if (f.type === "choice") return `<div class="fl">${esc(f.label || "")}</div>${A[f.id] ? `<span class="nv">${esc(A[f.id])}</span>` : `<span class="blank">none picked</span>`}`;
       if (f.type === "table") return `<div class="fl">Table</div><table class="grid" style="border-collapse:collapse"><tr>${(f.head || []).map(h => `<th style="border:1px solid #B9C9D6;padding:3px 10px;background:var(--blue-lt)">${esc(h)}</th>`).join("")}</tr>
         <tr><th style="border:1px solid #B9C9D6;padding:3px 10px">${esc(f.label || "")}</th>${(f.ids || []).map(id => `<td style="border:1px solid #B9C9D6;padding:3px 10px"><span class="nv ${numOk(id)}">${esc(A[id] || "—")}</span></td>`).join("")}</tr></table>`;
@@ -272,9 +277,9 @@ function tmGradeDraw(t) {
   const graded = all.filter(a => G(a)).length;
   body.innerHTML = `
     <div class="card rtools"><div class="rrow" style="margin-top:0;align-items:flex-start"><span class="rlab">Part</span><div class="gpart">
-      ${[...new Set(parts.map(l => l.split("(")[0]))].map(fq => `<div class="gfrq"><b>FRQ ${esc(fq)}</b>${parts.filter(l => l.split("(")[0] === fq).map(lab => {
+      ${[...new Set(parts.map(l => l.split("(")[0]))].map(fq => `<div class="gfrq">${parts.some(l => l.split("(")[0] === fq && l.includes("(")) ? `<b>#${esc(fq)}</b>` : ""}${parts.filter(l => l.split("(")[0] === fq).map(lab => {
         const tk = took(lab), gd = tk.filter(a => a.grades[qOf(a, lab).id]).length, done = gd === tk.length && tk.length;
-        return `<button data-gq="${esc(lab)}" class="${lab === S.tmGq ? "on" : ""} ${done ? "done" : ""}" title="${gd} of ${tk.length} graded">(${esc(lab.split("(")[1] || lab)} <small>${done ? "✓" : `${gd}/${tk.length}`}</small></button>`; }).join("")}</div>`).join("")}</div></div>
+        return `<button data-gq="${esc(lab)}" class="${lab === S.tmGq ? "on" : ""} ${done ? "done" : ""}" title="${gd} of ${tk.length} graded">${esc(lab.includes("(") ? "(" + lab.split("(")[1] : "#" + lab)} <small>${done ? "✓" : `${gd}/${tk.length}`}</small></button>`; }).join("")}</div>`).join("")}</div></div>
       <div class="rrow"><span class="rlab">Class</span><div class="chips">
         <button class="tmchip ${S.tmRsec === "all" ? "on" : ""}" data-rsec="all">All</button>
         ${t.windows.map(w => `<button class="tmchip ${S.tmRsec === w.section ? "on" : ""}" data-rsec="${esc(w.section)}">${esc(w.label)}</button>`).join("")}</div>
@@ -282,7 +287,7 @@ function tmGradeDraw(t) {
         <button class="tmchip ${S.tmGf === "todo" ? "on" : ""}" data-gf="todo">Not graded</button><button class="tmchip ${S.tmGf === "all" ? "on" : ""}" data-gf="all">All</button></div>
         <label style="margin-left:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="gblind" ${S.tmBlind ? "checked" : ""}> Hide names</label></div></div>
     <div class="card"><div class="row" style="justify-content:space-between;align-items:flex-start">
-      <div style="flex:1;min-width:260px"><h2 style="margin:0 0 4px">Free Response ${esc(q.label)} <span class="mutedtxt" style="font-size:.9rem">· ${fmtN(q.points)} point${+q.points === 1 ? "" : "s"} · ${graded}/${all.length} graded</span></h2>
+      <div style="flex:1;min-width:260px"><h2 style="margin:0 0 4px">Question ${esc(q.label)} <span class="mutedtxt" style="font-size:.9rem">· ${fmtN(q.points)} point${+q.points === 1 ? "" : "s"} · ${graded}/${all.length} graded</span></h2>
         ${multiV ? pq.map(x => `<details style="font-size:.95rem;margin:4px 0"><summary><b>Version ${esc(x.version)}</b> <span class="mutedtxt">(${all.filter(a => qOf(a).id === x.id).length} students)</span></summary>${x.context || ""}<div>${x.prompt}</div></details>`).join("")
           : `<div style="font-size:.95rem">${q.prompt}</div>`}</div>
       <div class="row" style="gap:6px">${easy.length ? `<button class="btn" id="gacc" title="Only responses where every rubric line was checked from an answer box (green ✓ / red ✗), with nothing to read">✓ Accept ${easy.length} clear-cut suggestion${easy.length === 1 ? "" : "s"}</button>` : ""}
