@@ -53,7 +53,7 @@ create table if not exists tm_windows (
   is_open     boolean not null default false,
   opened_at   timestamptz,
   code        text not null default lpad((floor(random() * 10000))::int::text, 4, '0'),
-  version     text not null default 'mix',             -- 'mix' = each slot randomly A or B per student
+  version     text not null default 'A',               -- 'A' / 'B' for the class, or 'mix' = each slot randomly A or B per student
   minutes     int,                                     -- overrides tm_tests.minutes when set
   released    boolean not null default false,
   released_at timestamptz,
@@ -90,6 +90,17 @@ create table if not exists tm_events (
 );
 create index if not exists tm_events_attempt on tm_events(attempt_id);
 
+alter table tm_windows alter column version set default 'A';
+update tm_windows w set version = 'A' where version = 'mix' and not exists (select 1 from tm_attempts a where a.test_id = w.test_id and a.class_id = w.class_id);
+
+-- Per-student version (e.g. Version B = scaffolded, for students who need it). Overrides the class setting.
+create table if not exists tm_assign (
+  test_id     text not null references tm_tests(id) on delete cascade,
+  student_id  int  not null references students(id) on delete cascade,
+  version     text not null,
+  primary key (test_id, student_id)
+);
+
 -- Teacher-confirmed free-response scores (one row per student per part)
 create table if not exists tm_grades (
   attempt_id  bigint not null references tm_attempts(id) on delete cascade,
@@ -107,7 +118,8 @@ alter table tm_windows   enable row level security;
 alter table tm_attempts  enable row level security;
 alter table tm_events    enable row level security;
 alter table tm_grades    enable row level security;
-revoke all on tm_tests, tm_questions, tm_windows, tm_attempts, tm_events, tm_grades from anon, authenticated;
+alter table tm_assign    enable row level security;
+revoke all on tm_tests, tm_questions, tm_windows, tm_attempts, tm_events, tm_grades, tm_assign from anon, authenticated;
 
 -- ---------------------------------------------------------------- helpers
 -- Numbers: commas allowed; fractions like 3/4 or -7/2 count as their value.
@@ -258,7 +270,7 @@ begin
   if a.id is not null then return tm_state(p_token, p_test); end if;
   select * into w from tm_windows where test_id = p_test and class_id = s.class_id;
   if not s.is_test and (w.test_id is null or not w.is_open) then raise exception 'This test is not open for your class right now.'; end if;
-  v := coalesce(w.version, 'mix');
+  v := coalesce((select version from tm_assign where test_id = p_test and student_id = s.id), w.version, 'A');
   mins := coalesce(w.minutes, t.minutes);
   with slots as (
     select coalesce(q.grp, q.sort::text) as slot, array_agg(distinct q.version order by q.version) as vers, min(q.sort) as first_sort, min(q.part) as part
@@ -407,7 +419,7 @@ begin
       'versions', (select coalesce(jsonb_agg(distinct q.version), '[]') from tm_questions q where q.test_id = x.id),
       'possible', tm__possible(x.id, 'A'),
       'windows', (select coalesce(jsonb_agg(jsonb_build_object('section', c.id, 'label', c.name,
-                     'is_open', coalesce(w.is_open, false), 'code', w.code, 'version', coalesce(w.version, 'mix'), 'released', coalesce(w.released, false), 'minutes', w.minutes,
+                     'is_open', coalesce(w.is_open, false), 'code', w.code, 'version', coalesce(w.version, 'A'), 'released', coalesce(w.released, false), 'minutes', w.minutes,
                      'started', (select count(*) from tm_attempts a where a.test_id = x.id and a.class_id = c.id),
                      'submitted', (select count(*) from tm_attempts a where a.test_id = x.id and a.class_id = c.id and a.status = 'submitted'),
                      'students', (select count(*) from students st where st.class_id = c.id and st.active and not st.is_test))
@@ -450,7 +462,8 @@ begin
     select jsonb_agg(jsonb_build_object('id', st.id, 'first', st.first, 'last', st.last, 'section', coalesce(a.class_id, st.class_id), 'is_test', st.is_test,
       'attempt', a.id, 'status', coalesce(a.status, 'not_started'), 'started_at', a.started_at, 'deadline', a.deadline,
       'submitted_at', a.submitted_at, 'auto', a.auto_submitted, 'pauses', a.pauses, 'paused_at', a.paused_at, 'extra_min', a.extra_min,
-      'last_seen', a.last_seen, 'part', a.part, 'parts', case when a.id is not null then tm__parts(a.id) end,
+      'last_seen', a.last_seen, 'part', a.part, 'version', a.version,
+      'assigned', (select version from tm_assign g where g.test_id = p_test and g.student_id = st.id), 'parts', case when a.id is not null then tm__parts(a.id) end,
       'answered', case when a.id is not null then (select count(*) from jsonb_object_keys(a.answers) k join tm_questions q on q.id = k and not q.removed) end,
       'total', case when a.id is not null then (select count(*) from jsonb_array_elements_text(a.qorder->'q') k join tm_questions q on q.id = k and not q.removed) end,
       'score', case when a.id is not null then tm__score(a.id) end,
@@ -463,6 +476,28 @@ begin
       and (case when st.is_test then a.id is not null and (p_class is null or a.class_id is not distinct from p_class or a.class_id is null)
                 else (p_class is null and st.class_id in (select id from classes where teacher_id = x.teacher_id and active)) or st.class_id = p_class end)), '[]'));
 end $$;
+
+-- Give one student a version (A, B) before they start; p_version null = use the class setting
+create or replace function tm_teacher_assign(p_token text, p_test text, p_student int, p_version text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare x tm_tests := tm__own(p_token, p_test);
+begin
+  if not exists (select 1 from students where id = p_student and teacher_id = x.teacher_id) then raise exception 'Student not found.'; end if;
+  if p_version is null or p_version = '' then
+    delete from tm_assign where test_id = p_test and student_id = p_student;
+  else
+    if p_version not in ('A', 'B') then raise exception 'Version must be A or B.'; end if;
+    insert into tm_assign(test_id, student_id, version) values (p_test, p_student, p_version)
+      on conflict (test_id, student_id) do update set version = excluded.version;
+  end if;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- The teacher's hidden test student (for "Try it as your test student" with a chosen version)
+create or replace function tm_teacher_test_student(p_token text) returns int
+language sql stable security definer set search_path = public as $$
+  select id from students where teacher_id = tm__tid(p_token) and is_test limit 1;
+$$;
 
 create or replace function tm_teacher_attempt(p_token text, p_attempt bigint, p_action text, p_value text) returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -631,6 +666,8 @@ grant execute on function tm_teacher_tests(text) to anon, authenticated;
 grant execute on function tm_teacher_window(text, text, int, text, text) to anon, authenticated;
 grant execute on function tm_teacher_live(text, text, int) to anon, authenticated;
 grant execute on function tm_teacher_attempt(text, bigint, text, text) to anon, authenticated;
+grant execute on function tm_teacher_assign(text, text, int, text) to anon, authenticated;
+grant execute on function tm_teacher_test_student(text) to anon, authenticated;
 grant execute on function tm_teacher_results(text, text) to anon, authenticated;
 grant execute on function tm_teacher_key(text, text, jsonb) to anon, authenticated;
 grant execute on function tm_teacher_edit(text, text, text) to anon, authenticated;

@@ -335,7 +335,7 @@ function frqHTML(q, v) {
   return f.map(x => {
     if (x.type === "text") return `<div class="ff"><label for="f_${esc(x.id)}">${esc(x.label || "Your answer")}</label>
       <div class="syms" data-for="f_${esc(x.id)}">${SYMS.map(c => `<button type="button" data-sym="${esc(c)}" title="Insert ${esc(c)}">${esc(c)}</button>`).join("")}</div>
-      <textarea class="fta" id="f_${esc(x.id)}" data-f="${esc(x.id)}" rows="${+x.rows || 4}" maxlength="3000" spellcheck="true">${esc(v[x.id] || "")}</textarea></div>`;
+      <textarea class="fta" id="f_${esc(x.id)}" data-f="${esc(x.id)}" rows="${+x.rows || 4}"${+x.rows && +x.rows <= 2 ? ` style="min-height:${+x.rows === 1 ? 48 : 72}px"` : ""} maxlength="3000" spellcheck="true">${esc(v[x.id] || "")}</textarea></div>`;
     if (x.type === "num") return `<div class="ff fnum"><label for="f_${esc(x.id)}">${esc(x.label || "Answer")}</label>
       <input class="num" id="f_${esc(x.id)}" data-f="${esc(x.id)}" autocomplete="off" maxlength="40" value="${esc(v[x.id] || "")}"> ${esc(x.suffix || "")}</div>`;
     if (x.type === "choice") return `<div class="ff"><span class="fl">${esc(x.label || "")}</span><div class="fch">${(x.options || []).map(o =>

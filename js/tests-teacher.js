@@ -23,10 +23,16 @@ async function renderTests() {
     <div class="row" style="justify-content:space-between;align-items:flex-start;margin-bottom:12px"><div><h1 style="margin-bottom:2px">${esc(t.title)}</h1>
       <span class="mutedtxt">${t.frq ? `${t.questions - t.frq} multiple choice + ${t.frq} free-response parts` : `${t.questions} questions`}${t.removed ? ` (${t.removed} removed)` : ""} · ${fmtN(t.possible)} points · ${t.minutes} min${t.allow_back ? "" : " · no going back"}${t.calculator ? " · Desmos on" : ""}
         <span title="Students take tests on the 📋 Tests tab of the student site (…/test.html) in full screen. Leaving full screen or switching tabs pauses their test until you unlock it. Scores stay hidden until you release them." style="cursor:help"> · ⓘ how it works</span></span></div>
-      <button class="btn alt" id="tmprev">👁 Try it as your test student</button></div>
+      <div class="row" style="gap:6px">${(t.versions || []).length > 1 ? `<select id="tmprevv" aria-label="Version to try" style="width:auto">${t.versions.map(v => `<option value="${esc(v)}" ${S.tmPrevV === v ? "selected" : ""}>Version ${esc(v)}${v === "B" ? " (scaffolded)" : ""}</option>`).join("")}</select>` : ""}
+        <button class="btn alt" id="tmprev">👁 Try it as your test student</button></div></div>
     <div id="tmbody"></div>`;
   document.getElementById("tmprev").onclick = async () => {
-    try { const r = await rpc("t_preview", { p_token: S.tok, p_reset: false }); localStorage.setItem("eoc_token", r.token); window.open("test.html", "_blank"); }
+    try { const r = await rpc("t_preview", { p_token: S.tok, p_reset: false });
+      const pv = document.getElementById("tmprevv");
+      if (pv) { S.tmPrevV = pv.value; const sid = await rpc("tm_teacher_test_student", { p_token: S.tok });
+        if (sid) await rpc("tm_teacher_assign", { p_token: S.tok, p_test: t.id, p_student: sid, p_version: pv.value }); }
+      localStorage.setItem("eoc_token", r.token); window.open("test.html", "_blank");
+      if (pv) tmAlert(`Opened Version ${pv.value}. If your test student already started this test, click Reset on their row (Live tab) to switch versions.`, true); }
     catch (e) { tmAlert(e.message); } };
   return ({ live: tmLive, results: tmResults, grade: tmGrade, questions: tmQuestions, settings: tmSettings })[S.tmSub](t);
 }
@@ -50,10 +56,10 @@ function tmLive(t) {
         : `<span class="tmst ns" style="font-size:.95rem">Closed for ${esc(w.label)}</span><button class="btn" data-w="open">▶ Open test for ${esc(w.label)}</button>`}
       <span style="margin-left:auto" class="mutedtxt">Unlock code</span><span class="tmcode">${esc(w.code || "----")}</span><button class="btn alt sm" data-w="new_code" title="Make a new code">↻</button>
       ${(t.versions || []).length > 1 ? `<label class="mutedtxt">Questions <select id="tmver">
-        <option value="mix" ${w.version === "mix" ? "selected" : ""}>Mixed A/B (random per question)</option>
-        ${t.versions.map(v => `<option value="${esc(v)}" ${w.version === v ? "selected" : ""}>Version ${esc(v)} only</option>`).join("")}</select></label>` : ""}
+        ${t.versions.map(v => `<option value="${esc(v)}" ${w.version === v ? "selected" : ""}>Version ${esc(v)} for everyone</option>`).join("")}
+        <option value="mix" ${w.version === "mix" ? "selected" : ""}>Mixed A/B (random per question)</option></select></label>` : ""}
       <label class="mutedtxt">Minutes <input type="number" id="tmmin" min="1" max="300" value="${w.minutes || ""}" placeholder="${t.minutes}" style="width:70px"></label>
-    </div><p class="mutedtxt" style="margin:8px 0 0">Students in ${esc(w.label)} see the test once it's open. When a student's test pauses, click <b>Unlock</b> below, or walk over and type the unlock code on their screen.</p></div>`}
+    </div><p class="mutedtxt" style="margin:8px 0 0">Students in ${esc(w.label)} see the test once it's open. When a student's test pauses, click <b>Unlock</b> below, or walk over and type the unlock code on their screen.${(t.versions || []).length > 1 ? ` <b>Version:</b> click the A/B button on a student's row before they start to give them a different version (B = scaffolded). Their pick overrides the class setting.` : ""}</p></div>`}
     <div class="card" style="padding:0"><div class="row" style="justify-content:space-between;padding:12px 16px"><b id="tmcount">Loading…</b><span class="mutedtxt" id="tmupd"></span></div>
       <div style="overflow:auto"><table class="t" id="tmtable"></table></div></div>`;
   app.querySelectorAll("[data-tsec]").forEach(b => b.onclick = () => { S.tmSec = b.dataset.tsec; renderTests(); });
@@ -63,7 +69,12 @@ function tmLive(t) {
   const mi = document.getElementById("tmmin"); if (mi) mi.onchange = () => tmWin(t, S.tmSec, "minutes", mi.value);
   const vs = document.getElementById("tmver"); if (vs) vs.onchange = () => tmWin(t, S.tmSec, "version", vs.value);
   const tbl = document.getElementById("tmtable");
-  tbl.onclick = async e => { const b = e.target.closest("[data-a]"); if (!b) return;
+  tbl.onclick = async e => {
+    const vb = e.target.closest("[data-ver]");
+    if (vb) { const nv = vb.dataset.cur === "B" ? "A" : "B";
+      try { await rpc("tm_teacher_assign", { p_token: S.tok, p_test: t.id, p_student: +vb.dataset.ver, p_version: nv }); tmPoll(t); } catch (err) { tmAlert(err.message); }
+      return; }
+    const b = e.target.closest("[data-a]"); if (!b) return;
     const act = b.dataset.a; let val = null;
     if (act === "add_time") { val = prompt("Add how many minutes?", "5"); if (val === null) return; }
     if (act === "reopen") { val = prompt("Reopen and give this student how many minutes?", "10"); if (val === null) return; }
@@ -79,6 +90,7 @@ async function tmPoll(t) {
   let d; try { d = await rpc("tm_teacher_live", { p_token: S.tok, p_test: t.id, p_class: S.tmSec === "all" ? null : +S.tmSec }); } catch (e) { return; }
   d.students.forEach(x => x.section = x.section == null ? "" : String(x.section));
   const tbl = document.getElementById("tmtable"); if (!tbl) return;
+  const multiV = (t.versions || []).length > 1, clsV = ((t.windows.find(w => w.section === S.tmSec) || {}).version) || "A";
   const now = new Date(d.now), skew = now - new Date();
   const left = x => { const ms = new Date(x.deadline) - now; if (ms <= 0) return "0:00"; const m = Math.floor(ms / 60000); return m + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0"); };
   const ago = iso => { const s = Math.round((now - new Date(iso)) / 1000); return s < 60 ? s + "s" : Math.round(s / 60) + "m"; };
@@ -88,7 +100,7 @@ async function tmPoll(t) {
   const c = s => rows.filter(x => x.status === s).length;
   document.getElementById("tmcount").innerHTML = `${c("submitted")} submitted · ${c("active")} working · ${c("paused") ? `<span style="color:#C62828">${c("paused")} paused</span> · ` : ""}${c("not_started")} not started`;
   document.getElementById("tmupd").textContent = "Live · updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
-  tbl.innerHTML = `<thead><tr><th>Student</th>${S.tmSec === "all" ? "<th>Sec</th>" : ""}<th>Status</th><th>Progress</th><th>Time left</th><th>Flags</th><th></th></tr></thead><tbody>${rows.map(x => {
+  tbl.innerHTML = `<thead><tr><th>Student</th>${S.tmSec === "all" ? "<th>Sec</th>" : ""}<th>Status</th>${multiV ? "<th title=\"Click A/B before a student starts to change their version\">Version</th>" : ""}<th>Progress</th><th>Time left</th><th>Flags</th><th></th></tr></thead><tbody>${rows.map(x => {
     const brk = (x.events || []).filter(e => e.kind === "break" || e.kind === "break_end").pop();
     const onBreak = x.status === "active" && brk && brk.kind === "break";
     const st = { not_started: `<span class="tmst ns">Not started</span>`, active: onBreak ? `<span class="tmst ns" style="background:#FFF1E6;color:#B34A00">☕ On break ${ago(brk.at)}</span>` : `<span class="tmst act">Working</span>`,
@@ -99,6 +111,8 @@ async function tmPoll(t) {
     return `<tr class="${x.status === "paused" ? "tmpaused" : ""}"><td><b>${esc(x.last)}</b>, ${esc(x.first)}${x.is_test ? " <span class='mutedtxt'>(test)</span>" : ""}</td>
       ${S.tmSec === "all" ? `<td><span class="tag sec">${esc(tmCls(x.section))}</span></td>` : ""}
       <td>${st}${sect}</td>
+      ${multiV ? `<td>${x.attempt ? `<span class="tag ${x.version === "B" ? "" : "sec"}" title="Version this student is taking">${esc(x.version)}</span>`
+        : `<button class="vbtn ${(x.assigned || clsV) === "B" ? "b" : ""}" data-ver="${x.id}" data-cur="${esc(x.assigned || (clsV === "mix" ? "A" : clsV))}" title="Click to switch this student's version">${esc(x.assigned || (clsV === "mix" ? "Mixed" : clsV))}${x.assigned ? "" : " <small>(class)</small>"}</button>`}</td>` : ""}
       <td>${x.attempt ? `<div class="row" style="gap:6px;flex-wrap:nowrap"><div class="tmbar"><i style="width:${Math.round(100 * x.answered / Math.max(1, x.total))}%"></i></div><small>${x.answered}/${x.total}</small></div>` : ""}</td>
       <td>${x.status === "active" || x.status === "paused" ? left(x) + (x.extra_min ? ` <small class="mutedtxt">(+${x.extra_min})</small>` : "") : ""}</td>
       <td>${flags}</td>
@@ -108,7 +122,7 @@ async function tmPoll(t) {
         ${x.part > 1 && x.status !== "submitted" ? `<button class="btn alt sm" data-a="part1" data-id="${x.attempt}" title="Let this student back into Section I (for example, if they moved on by accident)">↩ Section I</button>` : ""}
         ${x.status === "submitted" ? `<button class="btn alt sm" data-a="reopen" data-id="${x.attempt}">Reopen</button>` : ""}
         ${x.attempt ? `<button class="btn warn sm" data-a="reset" data-id="${x.attempt}" title="Erase this attempt">Reset</button>` : ""}
-      </div></td></tr>`; }).join("") || `<tr><td colspan="7" class="mutedtxt" style="padding:16px">No students in this class.</td></tr>`}</tbody>`;
+      </div></td></tr>`; }).join("") || `<tr><td colspan="8" class="mutedtxt" style="padding:16px">No students in this class.</td></tr>`}</tbody>`;
 }
 
 // ---- Results: release, scores, and how each question went (key can be changed; grades update)
@@ -149,7 +163,7 @@ async function tmResults(t) {
         if (q.kind === "frq") { const g = got.filter(a => a.grades[q.id]); pct = g.length ? Math.round(100 * g.reduce((p, a) => p + +a.grades[q.id].points, 0) / (g.length * q.points)) : null;
           cnt.g = g.length; }
         const txt = (q.prompt || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-        return `<tr style="${q.removed ? "opacity:.5" : ""}"><td style="white-space:nowrap"><b>${esc(q.label || q.sort)}</b>${q.removed ? ` <span class="tag" style="background:#FDECEC;color:#B71C1C">removed</span>` : ""}${multi && (q.kind !== "frq" || frqs.some(x => x.label === q.label && x.version !== q.version)) ? ` <span class="tag sec">${esc(q.version)}</span>` : ""}${n ? `<div class="mutedtxt" style="font-size:.75rem">${n} took it</div>` : ""}</td><td style="max-width:460px"><span title="${esc(txt)}">${esc(txt.slice(0, 120))}${txt.length > 120 ? "…" : ""}</span></td>
+        return `<tr style="${q.removed ? "opacity:.5" : ""}"><td style="white-space:nowrap"><b>${esc(q.label || q.sort)}</b>${q.removed ? ` <span class="tag" style="background:#FDECEC;color:#B71C1C">removed</span>` : ""}${multi && qs.some(x => x.sort === q.sort && x.version !== q.version) ? ` <span class="tag sec">${esc(q.version)}</span>` : ""}${n ? `<div class="mutedtxt" style="font-size:.75rem">${n} took it</div>` : ""}</td><td style="max-width:460px"><span title="${esc(txt)}">${esc(txt.slice(0, 120))}${txt.length > 120 ? "…" : ""}</span></td>
           <td><b style="color:${pct == null ? "inherit" : pct < 50 ? "#C62828" : pct < 75 ? "#B34A00" : "#2E7D32"}">${pct == null ? "—" : pct + "%"}</b></td>
           <td>${q.kind === "mc" ? `<div class="tmdist">${q.choices.map(c => `<span class="${c.id === q.answer.id ? "key" : ""}" data-key="${esc(c.id)}" data-q="${esc(q.id)}" title="${esc(c.html.replace(/<[^>]+>/g, ""))}">${esc(c.id)} ${cnt[c.id] || 0}</span>`).join("")}${cnt["—"] ? `<span class="mutedtxt">blank ${cnt["—"]}</span>` : ""}</div>` : q.kind === "frq" ? `<span class="mutedtxt">${cnt.g}/${n} graded · avg of graded, out of ${fmtN(q.points)} pts</span>`
             : `<div class="tmdist"><span class="key" title="The key (edit it on the Questions tab)">key ${esc(tmNumKey(q))}</span>${Object.entries(cnt).filter(([k]) => k !== "—").sort((x, y) => y[1] - x[1]).slice(0, 5).map(([k, m]) => `<span title="${m} student${m === 1 ? "" : "s"} answered ${esc(k)}">${esc(k)} · ${m}</span>`).join("")}${cnt["—"] ? `<span class="mutedtxt">blank ${cnt["—"]}</span>` : ""}</div>`}</td></tr>`; }).join("")}
@@ -192,6 +206,11 @@ function frqEval(n, A) {
   const inR = (v, c) => v != null && !isNaN(v) && (c.min != null ? v >= c.min - 1e-9 && v <= c.max + 1e-9 : Math.abs(v - c.v) <= (c.tol || 0) + 1e-9);
   if (n.num) { const v = A[n.num.f]; if (v == null || !String(v).trim()) return { ok: false, sure: true, ev: [] };
     return { ok: inR(frqNum(v), n.num), sure: true, ev: [] }; }
+  if (n.set) {   // numbers in these boxes match these values, in any order (e.g. two solutions)
+    const got = n.set.fs.map(f => frqNum(A[f])), left = n.set.v.slice();
+    if (got.some(v => v == null || isNaN(v))) return { ok: false, sure: true, ev: [] };
+    for (const g of got) { const i = left.findIndex(v => Math.abs(v - g) <= (n.set.tol || 0) + 1e-9); if (i < 0) return { ok: false, sure: true, ev: [] }; left.splice(i, 1); }
+    return { ok: true, sure: true, ev: [] }; }
   if (n.has || n.lacks) {   // "select all": is this option checked? (a blank answer earns no "does not select" points)
     const c = n.has || n.lacks, picked = String(A[c.f] || "").split(", ").filter(Boolean), on = picked.includes(c.v);
     return { ok: n.has ? on : picked.length > 0 && !on, sure: true, ev: [] }; }
@@ -245,7 +264,11 @@ function tmGradeDraw(t) {
     sg.els.forEach(e => e.ok && e.ev.forEach(r => (marks[r.f] = marks[r.f] || []).push(r)));
     const hl = (f, txt) => { const rs = (marks[f] || []).slice().sort((x, y) => x.s - y.s); let o = "", p = 0;
       for (const r of rs) { if (r.s < p) continue; o += esc(txt.slice(p, r.s)) + `<mark class="ev">${esc(txt.slice(r.s, r.e))}</mark>`; p = r.e; } return o + esc(txt.slice(p)); };
-    const numOk = f => { const e = sg.els.find(e => e.check && e.check.num && e.check.num.f === f); return e ? (e.ok ? "ok" : "no") : ""; };
+    const numOk = f => { const e = sg.els.find(e => e.check && ((e.check.num && e.check.num.f === f) || (e.check.set && e.check.set.fs.includes(f))
+        || (e.check.all && e.check.all.some(c => c.num && c.num.f === f)))); if (!e) return "";
+      if (e.check.all) { const c = e.check.all.find(c => c.num && c.num.f === f).num, v = frqNum(A[f]); return v != null && v >= c.min - 1e-9 && v <= c.max + 1e-9 ? "ok" : "no"; }
+      if (e.check.set) { const v = frqNum(A[f]); return v != null && e.check.set.v.some(x => Math.abs(x - v) <= (e.check.set.tol || 0) + 1e-9) ? "ok" : "no"; }
+      return e.ok ? "ok" : "no"; };
     if (sg.blank) return `<span class="blank">Left blank</span>`;
     return fields.map(f => {
       if (f.type === "text") return `<div class="fl">${esc(f.label || "")}</div><div class="tx">${A[f.id] ? hl(f.id, A[f.id]) : `<span class="blank">blank</span>`}</div>`;
