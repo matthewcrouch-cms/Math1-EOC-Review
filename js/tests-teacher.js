@@ -3,7 +3,7 @@
 // Sub-tabs: tmlive · tmresults · tmgrade · tmquestions · tmsettings (see groups() in teacher.html).
 // Class ids are kept as strings here ("all" = every class); the test student has no class ("").
 const tmAlert = (m, good) => toast(m, good);
-const tmCls = id => id === "" || id == null ? "test" : className(+id);
+const tmCls = id => id === "" || id == null ? "no class" : className(+id);
 const tmNorm = list => { list.forEach(t => t.windows.forEach(w => w.section = String(w.section))); return list; };
 const tmNormR = d => { d.attempts.forEach(a => a.section = a.section == null ? "" : String(a.section)); return d; };
 // A numeric question's key, as text ("12" or "12 or -3", with ± tolerance)
@@ -11,21 +11,29 @@ const tmNumKey = q => { const a = q.answer || {}, v = Array.isArray(a.v) ? a.v :
 // Did this student get this auto-graded question right? (numeric is graded on the server)
 const tmRight = (a, q) => q.kind === "mc" ? a.answers[q.id] === (q.answer || {}).id : q.kind === "numeric" ? !!(a.correct || {})[q.id] : false;
 function leaveTestsTab() { clearInterval(S.tmTimer); }
+// Question text for a one-line summary: no pictures, x<sup>2</sup> → x², entities decoded
+const tmPlain = h => { const d = document.createElement("div");
+  d.innerHTML = String(h || "").replace(/<svg[\s\S]*?<\/svg>/gi, " ").replace(/<img[^>]*>/gi, " ").replace(/<sup>2<\/sup>/gi, "²").replace(/<sup>3<\/sup>/gi, "³");
+  return d.textContent.replace(/\s+/g, " ").trim(); };
 async function renderTests() {
   if (!S.tm) app.innerHTML = `<h1>Tests</h1><div class="card mutedtxt">Loading…</div>`;
   { try { S.tm = tmNorm(await rpc("tm_teacher_tests", { p_token: S.tok })); }
     catch (e) { app.innerHTML = `<h1>Tests</h1><div class="card"><b>Tests aren't set up yet.</b> <span class="mutedtxt">${esc(e.message)}</span></div>`; return; } }
   if (!S.tm.length) { app.innerHTML = `<h1>Tests</h1><div class="card mutedtxt">No tests yet.</div>`; return; }
-  const t = S.tm.find(x => x.id === S.tmT) || S.tm[0]; S.tmT = t.id;
+  if (!S.tmT) try { S.tmT = localStorage.getItem("eoc_tmT"); } catch (e) {}
+  const t = S.tm.find(x => x.id === S.tmT) || S.tm.find(x => !/^PRACTICE/.test(x.title)) || S.tm[0]; S.tmT = t.id;
   S.tmSub = S.tab.slice(2);
     if (!S.tmSec || !t.windows.some(w => w.section === S.tmSec)) S.tmSec = (t.windows.find(w => w.is_open) || t.windows[0] || {}).section;
   app.innerHTML = `
+    ${S.tm.length > 1 ? `<div class="row" style="margin-bottom:10px"><span class="rlab">Test</span><select id="tmpick" style="max-width:100%">${S.tm.map(x => `<option value="${esc(x.id)}" ${x.id === t.id ? "selected" : ""}>${esc(x.title)}</option>`).join("")}</select></div>` : ""}
     <div class="row" style="justify-content:space-between;align-items:flex-start;margin-bottom:12px"><div><h1 style="margin-bottom:2px">${esc(t.title)}</h1>
       <span class="mutedtxt">${t.frq ? `${t.questions - t.frq} multiple choice + ${t.frq} free-response parts` : `${t.questions} questions`}${t.removed ? ` (${t.removed} removed)` : ""} · ${fmtN(t.possible)} points · ${t.minutes} min${t.allow_back ? "" : " · no going back"}${t.calculator ? " · Desmos on" : ""}
         <span title="Students take tests on the 📋 Tests tab of the student site (…/test.html) in full screen. Leaving full screen or switching tabs pauses their test until you unlock it. Scores stay hidden until you release them." style="cursor:help"> · ⓘ how it works</span></span></div>
       <div class="row" style="gap:6px">${(t.versions || []).length > 1 ? `<select id="tmprevv" aria-label="Version to try" style="width:auto">${t.versions.map(v => `<option value="${esc(v)}" ${S.tmPrevV === v ? "selected" : ""}>Version ${esc(v)}${v === "B" ? " (scaffolded)" : ""}</option>`).join("")}</select>` : ""}
         <button class="btn alt" id="tmprev">👁 Try it as your test student</button></div></div>
     <div id="tmbody"></div>`;
+  const pk = document.getElementById("tmpick");
+  if (pk) pk.onchange = () => { S.tmT = pk.value; try { localStorage.setItem("eoc_tmT", pk.value); } catch (e) {} clearInterval(S.tmTimer); renderTests(); };
   document.getElementById("tmprev").onclick = async () => {
     try { const r = await rpc("t_preview", { p_token: S.tok, p_reset: false });
       const pv = document.getElementById("tmprevv");
@@ -162,7 +170,7 @@ async function tmResults(t) {
         let pct = n ? Math.round(100 * right / n) : null;
         if (q.kind === "frq") { const g = got.filter(a => a.grades[q.id]); pct = g.length ? Math.round(100 * g.reduce((p, a) => p + +a.grades[q.id].points, 0) / (g.length * q.points)) : null;
           cnt.g = g.length; }
-        const txt = (q.prompt || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        const txt = tmPlain(q.prompt);
         return `<tr style="${q.removed ? "opacity:.5" : ""}"><td style="white-space:nowrap"><b>${esc(q.label || q.sort)}</b>${q.removed ? ` <span class="tag" style="background:#FDECEC;color:#B71C1C">removed</span>` : ""}${multi && qs.some(x => x.sort === q.sort && x.version !== q.version) ? ` <span class="tag sec">${esc(q.version)}</span>` : ""}${n ? `<div class="mutedtxt" style="font-size:.75rem">${n} took it</div>` : ""}</td><td style="max-width:460px"><span title="${esc(txt)}">${esc(txt.slice(0, 120))}${txt.length > 120 ? "…" : ""}</span></td>
           <td><b style="color:${pct == null ? "inherit" : pct < 50 ? "#C62828" : pct < 75 ? "#B34A00" : "#2E7D32"}">${pct == null ? "—" : pct + "%"}</b></td>
           <td>${q.kind === "mc" ? `<div class="tmdist">${q.choices.map(c => `<span class="${c.id === q.answer.id ? "key" : ""}" data-key="${esc(c.id)}" data-q="${esc(q.id)}" title="${esc(c.html.replace(/<[^>]+>/g, ""))}">${esc(c.id)} ${cnt[c.id] || 0}</span>`).join("")}${cnt["—"] ? `<span class="mutedtxt">blank ${cnt["—"]}</span>` : ""}</div>` : q.kind === "frq" ? `<span class="mutedtxt">${cnt.g}/${n} graded · avg of graded, out of ${fmtN(q.points)} pts</span>`
