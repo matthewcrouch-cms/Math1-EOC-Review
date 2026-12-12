@@ -1,0 +1,446 @@
+// ---------------- TESTS (Test mode: secure quizzes & tests) ----------------
+// Ported from the AP Stats platform. Students take tests on test.html; this is the teacher side.
+// Sub-tabs: tmlive · tmresults · tmgrade · tmquestions · tmsettings (see groups() in teacher.html).
+// Class ids are kept as strings here ("all" = every class); the test student has no class ("").
+const tmAlert = (m, good) => toast(m, good);
+const tmCls = id => id === "" || id == null ? "test" : className(+id);
+const tmNorm = list => { list.forEach(t => t.windows.forEach(w => w.section = String(w.section))); return list; };
+const tmNormR = d => { d.attempts.forEach(a => a.section = a.section == null ? "" : String(a.section)); return d; };
+// A numeric question's key, as text ("12" or "12 or -3", with ± tolerance)
+const tmNumKey = q => { const a = q.answer || {}, v = Array.isArray(a.v) ? a.v : [a.v]; return v.map(x => fmtN(x)).join(" or ") + (+a.tol ? ` (± ${+a.tol})` : ""); };
+// Did this student get this auto-graded question right? (numeric is graded on the server)
+const tmRight = (a, q) => q.kind === "mc" ? a.answers[q.id] === (q.answer || {}).id : q.kind === "numeric" ? !!(a.correct || {})[q.id] : false;
+function leaveTestsTab() { clearInterval(S.tmTimer); }
+async function renderTests() {
+  if (!S.tm) app.innerHTML = `<h1>Tests</h1><div class="card mutedtxt">Loading…</div>`;
+  { try { S.tm = tmNorm(await rpc("tm_teacher_tests", { p_token: S.tok })); }
+    catch (e) { app.innerHTML = `<h1>Tests</h1><div class="card"><b>Tests aren't set up yet.</b> <span class="mutedtxt">${esc(e.message)}</span></div>`; return; } }
+  if (!S.tm.length) { app.innerHTML = `<h1>Tests</h1><div class="card mutedtxt">No tests yet.</div>`; return; }
+  const t = S.tm.find(x => x.id === S.tmT) || S.tm[0]; S.tmT = t.id;
+  S.tmSub = S.tab.slice(2);
+    if (!S.tmSec || !t.windows.some(w => w.section === S.tmSec)) S.tmSec = (t.windows.find(w => w.is_open) || t.windows[0] || {}).section;
+  app.innerHTML = `
+    <div class="row" style="justify-content:space-between;align-items:flex-start;margin-bottom:12px"><div><h1 style="margin-bottom:2px">${esc(t.title)}</h1>
+      <span class="mutedtxt">${t.frq ? `${t.questions - t.frq} multiple choice + ${t.frq} free-response parts` : `${t.questions} questions`}${t.removed ? ` (${t.removed} removed)` : ""} · ${fmtN(t.possible)} points · ${t.minutes} min${t.allow_back ? "" : " · no going back"}${t.calculator ? " · Desmos on" : ""}
+        <span title="Students take tests on the 📋 Tests tab of the student site (…/test.html) in full screen. Leaving full screen or switching tabs pauses their test until you unlock it. Scores stay hidden until you release them." style="cursor:help"> · ⓘ how it works</span></span></div>
+      <button class="btn alt" id="tmprev">👁 Try it as your test student</button></div>
+    <div id="tmbody"></div>`;
+  document.getElementById("tmprev").onclick = async () => {
+    try { const r = await rpc("t_preview", { p_token: S.tok, p_reset: false }); localStorage.setItem("eoc_token", r.token); window.open("test.html", "_blank"); }
+    catch (e) { tmAlert(e.message); } };
+  return ({ live: tmLive, results: tmResults, grade: tmGrade, questions: tmQuestions, settings: tmSettings })[S.tmSub](t);
+}
+const fmtN = x => (Math.round(Number(x) * 100) / 100).toString();
+async function tmReloadTests() { try { S.tm = tmNorm(await rpc("tm_teacher_tests", { p_token: S.tok })); } catch (e) { tmAlert(e.message); } }
+async function tmWin(t, sec, action, value) {
+  try { await rpc("tm_teacher_window", { p_token: S.tok, p_test: t.id, p_class: +sec, p_action: action, p_value: value ?? null }); await tmReloadTests(); renderTests(); }
+  catch (e) { tmAlert(e.message); }
+}
+
+// ---- Live: open/close a class, unlock code, and every student's status
+function tmLive(t) {
+  const w = t.windows.find(x => x.section === S.tmSec) || {};
+  document.getElementById("tmbody").innerHTML = `
+    <div class="card rtools"><div class="rrow" style="margin-top:0"><span class="rlab">Class</span><div class="chips">
+      ${t.windows.map(x => `<button class="tmchip ${x.section === S.tmSec ? "on" : ""}" data-tsec="${esc(x.section)}">${esc(x.label)} ${x.is_open ? "🟢" : ""} <span>${x.submitted}/${x.students}</span></button>`).join("")}
+      <button class="tmchip ${S.tmSec === "all" ? "on" : ""}" data-tsec="all">All classes</button></div></div></div>
+    ${S.tmSec === "all" ? "" : `<div class="card"><div class="tmc">
+      ${w.is_open ? `<span class="tmst act" style="font-size:.95rem">🟢 Open for ${esc(w.label)}</span><button class="btn alt" data-w="close">Close (no new starts)</button>
+          <button class="btn warn" data-w="end_all">End test &amp; submit everyone</button>`
+        : `<span class="tmst ns" style="font-size:.95rem">Closed for ${esc(w.label)}</span><button class="btn" data-w="open">▶ Open test for ${esc(w.label)}</button>`}
+      <span style="margin-left:auto" class="mutedtxt">Unlock code</span><span class="tmcode">${esc(w.code || "----")}</span><button class="btn alt sm" data-w="new_code" title="Make a new code">↻</button>
+      ${(t.versions || []).length > 1 ? `<label class="mutedtxt">Questions <select id="tmver">
+        <option value="mix" ${w.version === "mix" ? "selected" : ""}>Mixed A/B (random per question)</option>
+        ${t.versions.map(v => `<option value="${esc(v)}" ${w.version === v ? "selected" : ""}>Version ${esc(v)} only</option>`).join("")}</select></label>` : ""}
+      <label class="mutedtxt">Minutes <input type="number" id="tmmin" min="1" max="300" value="${w.minutes || ""}" placeholder="${t.minutes}" style="width:70px"></label>
+    </div><p class="mutedtxt" style="margin:8px 0 0">Students in ${esc(w.label)} see the test once it's open. When a student's test pauses, click <b>Unlock</b> below, or walk over and type the unlock code on their screen.</p></div>`}
+    <div class="card" style="padding:0"><div class="row" style="justify-content:space-between;padding:12px 16px"><b id="tmcount">Loading…</b><span class="mutedtxt" id="tmupd"></span></div>
+      <div style="overflow:auto"><table class="t" id="tmtable"></table></div></div>`;
+  app.querySelectorAll("[data-tsec]").forEach(b => b.onclick = () => { S.tmSec = b.dataset.tsec; renderTests(); });
+  app.querySelectorAll("[data-w]").forEach(b => b.onclick = () => {
+    if (b.dataset.w === "end_all" && !confirm(`End the test for ${w.label}? Everyone still working is submitted right now.`)) return;
+    tmWin(t, S.tmSec, b.dataset.w); });
+  const mi = document.getElementById("tmmin"); if (mi) mi.onchange = () => tmWin(t, S.tmSec, "minutes", mi.value);
+  const vs = document.getElementById("tmver"); if (vs) vs.onchange = () => tmWin(t, S.tmSec, "version", vs.value);
+  const tbl = document.getElementById("tmtable");
+  tbl.onclick = async e => { const b = e.target.closest("[data-a]"); if (!b) return;
+    const act = b.dataset.a; let val = null;
+    if (act === "add_time") { val = prompt("Add how many minutes?", "5"); if (val === null) return; }
+    if (act === "reopen") { val = prompt("Reopen and give this student how many minutes?", "10"); if (val === null) return; }
+    if (act === "reset" && !confirm("Erase this student's attempt so they can start over? Their answers are deleted.")) return;
+    if (act === "submit" && !confirm("Submit this student's test now?")) return;
+    if (act === "part1" && !confirm("Send this student back to Section I (multiple choice)? Their Section II answers are kept, and they'll need to move on again.")) return;
+    try { await rpc("tm_teacher_attempt", { p_token: S.tok, p_attempt: +b.dataset.id, p_action: act, p_value: val }); tmPoll(t); }
+    catch (err) { tmAlert(err.message); } };
+  tmPoll(t);
+  clearInterval(S.tmTimer); S.tmTimer = setInterval(() => { if (S.tab === "tmlive" && document.visibilityState === "visible") tmPoll(t); }, 4000);
+}
+async function tmPoll(t) {
+  let d; try { d = await rpc("tm_teacher_live", { p_token: S.tok, p_test: t.id, p_class: S.tmSec === "all" ? null : +S.tmSec }); } catch (e) { return; }
+  d.students.forEach(x => x.section = x.section == null ? "" : String(x.section));
+  const tbl = document.getElementById("tmtable"); if (!tbl) return;
+  const now = new Date(d.now), skew = now - new Date();
+  const left = x => { const ms = new Date(x.deadline) - now; if (ms <= 0) return "0:00"; const m = Math.floor(ms / 60000); return m + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0"); };
+  const ago = iso => { const s = Math.round((now - new Date(iso)) / 1000); return s < 60 ? s + "s" : Math.round(s / 60) + "m"; };
+  const label = { exit_fullscreen: "left full screen", hidden: "switched tabs", unlock: "unlocked", start: "started", submit: "submitted", auto_submit: "auto-submitted", add_time: "time added", reopen: "reopened", bad_code: "wrong unlock code", print: "tried to print", break: "took a break", break_end: "back from break", next_part: "moved on to", back_to_part1: "sent back to Section I" };
+  const order = { paused: 0, active: 1, not_started: 2, submitted: 3 };
+  const rows = d.students.slice().sort((a, b) => order[a.status] - order[b.status] || a.last.localeCompare(b.last));
+  const c = s => rows.filter(x => x.status === s).length;
+  document.getElementById("tmcount").innerHTML = `${c("submitted")} submitted · ${c("active")} working · ${c("paused") ? `<span style="color:#C62828">${c("paused")} paused</span> · ` : ""}${c("not_started")} not started`;
+  document.getElementById("tmupd").textContent = "Live · updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+  tbl.innerHTML = `<thead><tr><th>Student</th>${S.tmSec === "all" ? "<th>Sec</th>" : ""}<th>Status</th><th>Progress</th><th>Time left</th><th>Flags</th><th></th></tr></thead><tbody>${rows.map(x => {
+    const brk = (x.events || []).filter(e => e.kind === "break" || e.kind === "break_end").pop();
+    const onBreak = x.status === "active" && brk && brk.kind === "break";
+    const st = { not_started: `<span class="tmst ns">Not started</span>`, active: onBreak ? `<span class="tmst ns" style="background:#FFF1E6;color:#B34A00">☕ On break ${ago(brk.at)}</span>` : `<span class="tmst act">Working</span>`,
+      paused: `<span class="tmst pau">⏸ Paused ${x.paused_at ? ago(x.paused_at) : ""}</span>`, submitted: `<span class="tmst sub">✓ Submitted${x.auto ? " (auto)" : ""}</span>` }[x.status];
+    const ev = (x.events || []).filter(e => !["start"].includes(e.kind));
+    const flags = x.pauses ? `<span title="${esc(ev.map(e => new Date(e.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + "  " + (label[e.kind] || e.kind) + (e.kind === "next_part" ? " " + e.detail : "")).join("\n"))}" style="cursor:help">⚠️ left ${x.pauses}×</span>` : "";
+    const sect = x.attempt && x.parts > 1 && x.status !== "submitted" ? ` <small class="mutedtxt" title="Which section they're working on">§${["", "I", "II", "III"][x.part] || x.part}</small>` : "";
+    return `<tr class="${x.status === "paused" ? "tmpaused" : ""}"><td><b>${esc(x.last)}</b>, ${esc(x.first)}${x.is_test ? " <span class='mutedtxt'>(test)</span>" : ""}</td>
+      ${S.tmSec === "all" ? `<td><span class="tag sec">${esc(tmCls(x.section))}</span></td>` : ""}
+      <td>${st}${sect}</td>
+      <td>${x.attempt ? `<div class="row" style="gap:6px;flex-wrap:nowrap"><div class="tmbar"><i style="width:${Math.round(100 * x.answered / Math.max(1, x.total))}%"></i></div><small>${x.answered}/${x.total}</small></div>` : ""}</td>
+      <td>${x.status === "active" || x.status === "paused" ? left(x) + (x.extra_min ? ` <small class="mutedtxt">(+${x.extra_min})</small>` : "") : ""}</td>
+      <td>${flags}</td>
+      <td><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
+        ${x.status === "paused" ? `<button class="btn sm" data-a="unlock" data-id="${x.attempt}">🔓 Unlock</button>` : ""}
+        ${x.status === "active" || x.status === "paused" ? `<button class="btn alt sm" data-a="add_time" data-id="${x.attempt}">+ time</button><button class="btn alt sm" data-a="submit" data-id="${x.attempt}">Submit</button>` : ""}
+        ${x.part > 1 && x.status !== "submitted" ? `<button class="btn alt sm" data-a="part1" data-id="${x.attempt}" title="Let this student back into Section I (for example, if they moved on by accident)">↩ Section I</button>` : ""}
+        ${x.status === "submitted" ? `<button class="btn alt sm" data-a="reopen" data-id="${x.attempt}">Reopen</button>` : ""}
+        ${x.attempt ? `<button class="btn warn sm" data-a="reset" data-id="${x.attempt}" title="Erase this attempt">Reset</button>` : ""}
+      </div></td></tr>`; }).join("") || `<tr><td colspan="7" class="mutedtxt" style="padding:16px">No students in this class.</td></tr>`}</tbody>`;
+}
+
+// ---- Results: release, scores, and how each question went (key can be changed; grades update)
+async function tmResults(t) {
+  const body = document.getElementById("tmbody"); body.innerHTML = `<div class="card mutedtxt">Loading…</div>`;
+  let d; try { d = tmNormR(await rpc("tm_teacher_results", { p_token: S.tok, p_test: t.id })); } catch (e) { body.innerHTML = `<div class="card err">${esc(e.message)}</div>`; return; }
+  if (!S.tmRsec) S.tmRsec = "all";
+  const subs = d.attempts.filter(a => a.status === "submitted" && !a.is_test && (S.tmRsec === "all" || a.section === S.tmRsec));
+  const avg = subs.length ? subs.reduce((p, a) => p + a.score / a.possible, 0) / subs.length * 100 : null;
+  const qs = d.questions.slice().sort((p, q) => p.sort - q.sort || p.version.localeCompare(q.version));
+  const multi = new Set(qs.map(q => q.version)).size > 1;
+  const frqs = qs.filter(q => q.kind === "frq"), hasF = frqs.length > 0;
+  const mcOf = a => qs.filter(q => q.kind !== "frq" && !q.removed && (a.qids || []).includes(q.id));
+  const mcPts = a => mcOf(a).reduce((p, q) => p + (tmRight(a, q) ? +q.points : 0), 0);
+  const fGot = a => frqs.filter(q => !q.removed && (a.qids || []).includes(q.id));
+  const fConf = a => fGot(a).reduce((p, q) => p + (a.grades[q.id] ? +a.grades[q.id].points : 0), 0);
+  const fEst = a => fGot(a).reduce((p, q) => p + (a.grades[q.id] ? +a.grades[q.id].points : frqSuggest(q, a.answers[q.id]).pts), 0);
+  const pendSec = sec => d.attempts.filter(a => a.status === "submitted" && !a.is_test && a.section === sec).reduce((p, a) => p + (a.pending || 0), 0);
+  body.innerHTML = `
+    <div class="card"><h2 style="margin-top:0">Release scores</h2>
+      <p class="mutedtxt" style="margin-top:-4px">Students see only their score (out of ${fmtN(t.possible)}) on the test page after you release it for their class.</p>
+      <div class="row">${t.windows.map(w => `<div class="row" style="gap:6px;border:1px solid var(--line);border-radius:10px;padding:6px 10px">
+        <b>${esc(w.label)}</b> <span class="mutedtxt">${w.submitted} submitted</span>
+        ${w.released ? `<span class="tmst sub">Released</span><button class="btn alt sm" data-rel="unrelease" data-s="${esc(w.section)}">Hide</button>`
+          : `<button class="btn sm" data-rel="release" data-s="${esc(w.section)}" ${w.submitted ? "" : "disabled"}>Release</button>`}
+        ${hasF && pendSec(w.section) ? `<span class="mutedtxt" title="Free-response parts not graded yet">✍️ ${pendSec(w.section)} to grade</span>` : ""}</div>`).join("")}</div></div>
+    <div class="card rtools"><div class="rrow" style="margin-top:0"><span class="rlab">Class</span><div class="chips">
+      <button class="tmchip ${S.tmRsec === "all" ? "on" : ""}" data-rsec="all">All</button>
+      ${t.windows.map(w => `<button class="tmchip ${S.tmRsec === w.section ? "on" : ""}" data-rsec="${esc(w.section)}">${esc(w.label)}</button>`).join("")}</div>
+      <span style="margin-left:auto"><b>${subs.length}</b> submitted${avg != null ? ` · average <b>${r1(avg)}%</b>` : ""}</span>
+      <button class="btn alt sm" id="tmcsv" ${subs.length ? "" : "disabled"}>⬇ Scores for Canvas (CSV)</button></div></div>
+    <div class="card" style="padding:0"><h2 style="padding:14px 16px 0;margin:0">Questions</h2>
+      <p class="mutedtxt" style="padding:0 16px">Green is the key. Click a different letter to change the key; every score updates right away.</p>
+      <div style="overflow:auto"><table class="t"><thead><tr><th>#</th><th>Question</th><th>% right</th><th>Answers chosen</th></tr></thead><tbody>
+      ${qs.map((q, k) => { const got = subs.filter(a => (a.qids || []).includes(q.id)), n = got.length, cnt = {}; let right = 0;
+        got.forEach(a => { const v = a.answers[q.id]; cnt[v ?? "—"] = (cnt[v ?? "—"] || 0) + 1; if (tmRight(a, q)) right++; });
+        let pct = n ? Math.round(100 * right / n) : null;
+        if (q.kind === "frq") { const g = got.filter(a => a.grades[q.id]); pct = g.length ? Math.round(100 * g.reduce((p, a) => p + +a.grades[q.id].points, 0) / (g.length * q.points)) : null;
+          cnt.g = g.length; }
+        const txt = (q.prompt || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        return `<tr style="${q.removed ? "opacity:.5" : ""}"><td style="white-space:nowrap"><b>${esc(q.label || q.sort)}</b>${q.removed ? ` <span class="tag" style="background:#FDECEC;color:#B71C1C">removed</span>` : ""}${multi && (q.kind !== "frq" || frqs.some(x => x.label === q.label && x.version !== q.version)) ? ` <span class="tag sec">${esc(q.version)}</span>` : ""}${n ? `<div class="mutedtxt" style="font-size:.75rem">${n} took it</div>` : ""}</td><td style="max-width:460px"><span title="${esc(txt)}">${esc(txt.slice(0, 120))}${txt.length > 120 ? "…" : ""}</span></td>
+          <td><b style="color:${pct == null ? "inherit" : pct < 50 ? "#C62828" : pct < 75 ? "#B34A00" : "#2E7D32"}">${pct == null ? "—" : pct + "%"}</b></td>
+          <td>${q.kind === "mc" ? `<div class="tmdist">${q.choices.map(c => `<span class="${c.id === q.answer.id ? "key" : ""}" data-key="${esc(c.id)}" data-q="${esc(q.id)}" title="${esc(c.html.replace(/<[^>]+>/g, ""))}">${esc(c.id)} ${cnt[c.id] || 0}</span>`).join("")}${cnt["—"] ? `<span class="mutedtxt">blank ${cnt["—"]}</span>` : ""}</div>` : q.kind === "frq" ? `<span class="mutedtxt">${cnt.g}/${n} graded · avg of graded, out of ${fmtN(q.points)} pts</span>`
+            : `<div class="tmdist"><span class="key" title="The key (edit it on the Questions tab)">key ${esc(tmNumKey(q))}</span>${Object.entries(cnt).filter(([k]) => k !== "—").sort((x, y) => y[1] - x[1]).slice(0, 5).map(([k, m]) => `<span title="${m} student${m === 1 ? "" : "s"} answered ${esc(k)}">${esc(k)} · ${m}</span>`).join("")}${cnt["—"] ? `<span class="mutedtxt">blank ${cnt["—"]}</span>` : ""}</div>`}</td></tr>`; }).join("")}
+      </tbody></table></div></div>
+    <div class="card" style="padding:0"><h2 style="padding:14px 16px 0;margin:0">Scores</h2><div style="overflow:auto"><table class="t">
+      <thead><tr><th>Student</th><th>Sec</th><th>Score</th><th>%</th>${hasF ? "<th>Auto-scored</th><th>Free response</th>" : ""}<th>Submitted</th><th>Left full screen</th></tr></thead><tbody>
+      ${subs.map(a => `<tr><td><b>${esc(a.last)}</b>, ${esc(a.first)}</td><td><span class="tag sec">${esc(tmCls(a.section))}</span></td><td><b>${fmtN(a.score)}</b> / ${fmtN(a.possible)}${a.pending ? ` <div class="mutedtxt" style="font-size:.75rem" title="Includes suggested points for parts you haven't graded">est. ${fmtN(mcPts(a) + fEst(a))}</div>` : ""}</td>
+        <td>${r1(100 * a.score / a.possible)}%</td>
+        ${hasF ? `<td>${fmtN(mcPts(a))} / ${fmtN(mcOf(a).reduce((p, q) => p + +q.points, 0))}</td><td>${fmtN(fConf(a))} / ${fmtN(fGot(a).reduce((p, q) => p + +q.points, 0))}${a.pending ? ` <span class="tmst ns" style="background:#FFF1E6;color:#B34A00">${a.pending} to grade</span>` : " ✓"}</td>` : ""}<td>${fmtDT(a.submitted_at)}${a.auto ? " <span class='mutedtxt'>(auto)</span>" : ""}</td><td>${a.pauses ? "⚠️ " + a.pauses + "×" : ""}</td></tr>`).join("")
+        || `<tr><td colspan="8" class="mutedtxt" style="padding:16px">No submitted tests yet.</td></tr>`}</tbody></table></div></div>`;
+  body.querySelectorAll("[data-rel]").forEach(b => b.onclick = () => {
+    const pd = hasF ? pendSec(b.dataset.s) : 0;
+    if (b.dataset.rel === "release" && !confirm((pd ? `${pd} free-response part${pd === 1 ? " hasn't" : "s haven't"} been graded in this class yet. Ungraded parts count as 0 until you grade them.\n\n` : "") + "Release scores to this class? Students will see their score on the test page.")) return;
+    tmWin(t, b.dataset.s, b.dataset.rel); });
+  body.querySelectorAll("[data-rsec]").forEach(b => b.onclick = () => { S.tmRsec = b.dataset.rsec; tmResults(t); });
+  body.querySelectorAll("[data-key]").forEach(b => b.onclick = async () => {
+    const q = qs.find(x => x.id === b.dataset.q); if (q.answer.id === b.dataset.key) return;
+    if (!confirm(`Change the key for this question to ${b.dataset.key}? Every student's score updates.`)) return;
+    try { await rpc("tm_teacher_key", { p_token: S.tok, p_q: q.id, p_answer: { id: b.dataset.key } }); tmResults(t); } catch (e) { tmAlert(e.message); } });
+  document.getElementById("tmcsv").onclick = () => {
+    const rows = [["Student", "Section", "Score", "Possible"], ...subs.map(a => [a.canvas_name || `${a.first} ${a.last}`, tmCls(a.section), fmtN(a.score), fmtN(a.possible)])];
+    const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    el.download = `${t.title.replace(/[^\w ]+/g, "")} scores.csv`; el.click(); };
+}
+
+
+// ---- Grade FRQs: rubric checklist with auto-suggestions; the teacher confirms every score
+// Rubric checks (from the private question file): num{f,min,max}, numin{f?,min,max}, re{re,f?}, eq{f,v}, all[], any[]
+const frqNorm = t => String(t ?? "").toLowerCase().replace(/[−–—]/g, "-").replace(/[×·]/g, "*").replace(/÷/g, "/").replace(/≈/g, "=");   // same length, so highlights line up
+function frqNum(t) {
+  let x = frqNorm(t).replace(/,(?=\d{3}\b)/g, "");
+  if (x.includes("=")) x = x.slice(x.lastIndexOf("=") + 1);
+  const fr = x.match(/^\s*(-?\d*\.?\d+)\s*\/\s*(-?\d*\.?\d+)\s*$/); if (fr && +fr[2]) return +fr[1] / +fr[2];
+  const m = x.match(/-?\d*\.?\d+(e-?\d+)?/); if (!m) return null;
+  return x.slice(m.index + m[0].length).trim().startsWith("%") ? +m[0] / 100 : +m[0];
+}
+function frqEval(n, A) {
+  const keys = f => f ? [f] : Object.keys(A);
+  const inR = (v, c) => v != null && !isNaN(v) && (c.min != null ? v >= c.min - 1e-9 && v <= c.max + 1e-9 : Math.abs(v - c.v) <= (c.tol || 0) + 1e-9);
+  if (n.num) { const v = A[n.num.f]; if (v == null || !String(v).trim()) return { ok: false, sure: true, ev: [] };
+    return { ok: inR(frqNum(v), n.num), sure: true, ev: [] }; }
+  if (n.eq) return { ok: String(A[n.eq.f] || "").trim().toLowerCase() === String(n.eq.v).toLowerCase(), sure: true, ev: [] };
+  if (n.numin || n.re) {
+    const ev = []; let ok = false;
+    for (const f of keys((n.numin || n).f)) { const t = frqNorm(A[f]); if (!t) continue;
+      if (n.re) { const m = t.match(new RegExp(n.re, "i")); if (m) { ok = true; ev.push({ f, s: m.index, e: m.index + m[0].length }); } }
+      else for (const m of t.matchAll(/-?\d*\.?\d+/g)) { if (inR(+m[0], n.numin)) { ok = true; ev.push({ f, s: m.index, e: m.index + m[0].length }); break; } } }
+    return { ok, sure: false, ev };
+  }
+  const rs = (n.all || n.any).map(c => frqEval(c, A));
+  if (n.all) { const ok = rs.every(r => r.ok); return { ok, sure: ok ? rs.every(r => r.sure) : rs.filter(r => !r.ok).every(r => r.sure), ev: ok ? rs.flatMap(r => r.ev) : [] }; }
+  const oks = rs.filter(r => r.ok);
+  return oks.length ? { ok: true, sure: oks.some(r => r.sure), ev: oks.flatMap(r => r.ev) } : { ok: false, sure: rs.every(r => r.sure), ev: [] };
+}
+function frqSuggest(q, A) {
+  A = A || {};
+  const els = ((q.answer || {}).elements || []).map(e => { const r = frqEval(e.check || {}, A); return Object.assign({}, e, r, { st: r.ok ? (r.sure ? "auto" : "found") : (r.sure ? "miss" : "nf") }); });
+  return { els, pts: els.reduce((p, e) => p + (e.ok ? +e.pts : 0), 0), allSure: els.every(e => e.sure), blank: !Object.keys(A).length };
+}
+async function tmGrade(t) {
+  const body = document.getElementById("tmbody"); body.innerHTML = `<div class="card mutedtxt">Loading…</div>`;
+  let d; try { d = tmNormR(await rpc("tm_teacher_results", { p_token: S.tok, p_test: t.id })); } catch (e) { body.innerHTML = `<div class="card err">${esc(e.message)}</div>`; return; }
+  S.tmGd = d; tmGradeDraw(t);
+}
+function tmGradeDraw(t) {
+  const d = S.tmGd, body = document.getElementById("tmbody"); if (!body) return;
+  const frqs = d.questions.filter(q => q.kind === "frq" && !q.removed).sort((a, b) => a.sort - b.sort || a.version.localeCompare(b.version));
+  if (!frqs.length) { body.innerHTML = `<div class="card mutedtxt">This test has no free-response questions.</div>`; return; }
+  const parts = [...new Set(frqs.map(q => q.label))];
+  if (!S.tmGq || !parts.includes(S.tmGq)) S.tmGq = parts[0];
+  if (!S.tmRsec) S.tmRsec = "all"; if (!S.tmGf) S.tmGf = "todo";
+  const pq = frqs.filter(x => x.label === S.tmGq), multiV = pq.length > 1;     // this part's versions (A, B, …)
+  const q = pq[0];
+  const subs = d.attempts.filter(a => a.status === "submitted" && (S.tmRsec === "all" || a.section === S.tmRsec));
+  const qOf = (a, lab) => frqs.find(x => x.label === (lab || S.tmGq) && (a.qids || []).includes(x.id));   // the version this student got
+  const took = lab => subs.filter(a => qOf(a, lab));
+  const all = took();
+  const hash = a => { let h = 7; for (const c of String(a.id) + S.tmGq) h = (h * 31 + c.charCodeAt(0)) % 100003; return h; };
+  let list = all.slice().sort(S.tmBlind ? (a, b) => hash(a) - hash(b) : (a, b) => a.section.localeCompare(b.section) || a.last.localeCompare(b.last));
+  const num = new Map(list.map((a, i) => [a.id, i + 1]));
+  const G = a => a.grades[qOf(a).id];
+  if (S.tmGf === "todo") list = list.filter(a => !G(a));
+  const sug = new Map(all.map(a => [a.id, frqSuggest(qOf(a), a.answers[qOf(a).id])]));
+  const easy = all.filter(a => !G(a) && sug.get(a.id).allSure);
+  const ungr = all.filter(a => !G(a));
+  const resp = (a, sg) => {
+    const q = qOf(a), fields = (q.spec || {}).fields || [];
+    const A = a.answers[q.id] || {}, marks = {};
+    sg.els.forEach(e => e.ok && e.ev.forEach(r => (marks[r.f] = marks[r.f] || []).push(r)));
+    const hl = (f, txt) => { const rs = (marks[f] || []).slice().sort((x, y) => x.s - y.s); let o = "", p = 0;
+      for (const r of rs) { if (r.s < p) continue; o += esc(txt.slice(p, r.s)) + `<mark class="ev">${esc(txt.slice(r.s, r.e))}</mark>`; p = r.e; } return o + esc(txt.slice(p)); };
+    const numOk = f => { const e = sg.els.find(e => e.check && e.check.num && e.check.num.f === f); return e ? (e.ok ? "ok" : "no") : ""; };
+    if (sg.blank) return `<span class="blank">Left blank</span>`;
+    return fields.map(f => {
+      if (f.type === "text") return `<div class="fl">${esc(f.label || "")}</div><div class="tx">${A[f.id] ? hl(f.id, A[f.id]) : `<span class="blank">blank</span>`}</div>`;
+      if (f.type === "num") return `<div class="fl">${esc(f.label || "")}</div>${A[f.id] ? `<span class="nv ${numOk(f.id)}">${hl(f.id, A[f.id])}</span> ${esc(f.suffix || "")}` : `<span class="blank">blank</span>`}`;
+      if (f.type === "checks") return `<div class="fl">${esc(f.label || "")}</div>${A[f.id] ? `<span class="nv ${numOk(f.id) || (sg.els.find(e => e.check && e.check.eq && e.check.eq.f === f.id) || {}).ok === true ? "ok" : sg.els.some(e => e.check && e.check.eq && e.check.eq.f === f.id) ? "no" : ""}">${esc(A[f.id])}</span>` : `<span class="blank">none checked</span>`}`;
+      if (f.type === "choice") return `<div class="fl">${esc(f.label || "")}</div>${A[f.id] ? `<span class="nv">${esc(A[f.id])}</span>` : `<span class="blank">none picked</span>`}`;
+      if (f.type === "table") return `<div class="fl">Table</div><table class="grid" style="border-collapse:collapse"><tr>${(f.head || []).map(h => `<th style="border:1px solid #B9C9D6;padding:3px 10px;background:var(--blue-lt)">${esc(h)}</th>`).join("")}</tr>
+        <tr><th style="border:1px solid #B9C9D6;padding:3px 10px">${esc(f.label || "")}</th>${(f.ids || []).map(id => `<td style="border:1px solid #B9C9D6;padding:3px 10px"><span class="nv ${numOk(id)}">${esc(A[id] || "—")}</span></td>`).join("")}</tr></table>`;
+      return "";
+    }).join("");
+  };
+  const why = { auto: "✓ auto-checked", found: "✓? found it — glance at the highlight", miss: "✗ answer box doesn't match", nf: "? didn't find it — read the work" };
+  const card = a => {
+    const q = qOf(a), sg = sug.get(a.id), g = a.grades[q.id];
+    const on = e => g ? +(g.elements || {})[e.id] > 0 : e.ok;
+    const pts = g ? +g.points : sg.pts;
+    return `<div class="gcard ${g ? "done" : ""}" data-att="${a.id}"><div class="gh">
+        <b>${S.tmBlind ? `Response #${num.get(a.id)}` : `${esc(a.last)}, ${esc(a.first)}`}</b>${S.tmBlind ? "" : ` <span class="tag sec">${esc(tmCls(a.section))}</span>`}${a.is_test ? " <span class='mutedtxt'>(test student)</span>" : ""}${multiV ? ` <span class="tag sec" title="Which version of this question the student got">Version ${esc(q.version)}</span>` : ""}
+        <span style="margin-left:auto">${g ? `<span class="tmst sub">Graded ${fmtN(g.points)}/${fmtN(q.points)}</span>` : `<span class="tmst ns">Suggested ${fmtN(sg.pts)}/${fmtN(q.points)}</span>`}</span></div>
+      <div class="ggrid"><div class="gresp">${resp(a, sg)}</div>
+        <div class="grub">${sg.els.map(e => `<label><input type="checkbox" data-el="${esc(e.id)}" data-pts="${e.pts}" ${on(e) ? "checked" : ""}>
+            <span><b>${fmtN(e.pts)}</b> · ${esc(e.label)}${sg.blank ? "" : `<span class="why ${e.st}">${why[e.st]}</span>`}</span></label>`).join("")}
+          <div class="gfoot"><input class="gp" type="number" min="0" max="${q.points}" step="0.5" value="${fmtN(pts)}" aria-label="Points"> / ${fmtN(q.points)}
+            <input class="gc" type="text" maxlength="300" placeholder="Comment (optional)" value="${esc(g ? g.comment || "" : "")}">
+            <button class="btn sm" data-ok>${g ? "Update" : "Confirm"}</button>${g ? `<button class="btn alt sm" data-clear title="Mark as not graded">Undo</button>` : ""}</div></div></div></div>`;
+  };
+  const graded = all.filter(a => G(a)).length;
+  body.innerHTML = `
+    <div class="card rtools"><div class="rrow" style="margin-top:0;align-items:flex-start"><span class="rlab">Part</span><div class="gpart">
+      ${[...new Set(parts.map(l => l.split("(")[0]))].map(fq => `<div class="gfrq"><b>FRQ ${esc(fq)}</b>${parts.filter(l => l.split("(")[0] === fq).map(lab => {
+        const tk = took(lab), gd = tk.filter(a => a.grades[qOf(a, lab).id]).length, done = gd === tk.length && tk.length;
+        return `<button data-gq="${esc(lab)}" class="${lab === S.tmGq ? "on" : ""} ${done ? "done" : ""}" title="${gd} of ${tk.length} graded">(${esc(lab.split("(")[1] || lab)} <small>${done ? "✓" : `${gd}/${tk.length}`}</small></button>`; }).join("")}</div>`).join("")}</div></div>
+      <div class="rrow"><span class="rlab">Class</span><div class="chips">
+        <button class="tmchip ${S.tmRsec === "all" ? "on" : ""}" data-rsec="all">All</button>
+        ${t.windows.map(w => `<button class="tmchip ${S.tmRsec === w.section ? "on" : ""}" data-rsec="${esc(w.section)}">${esc(w.label)}</button>`).join("")}</div>
+        <span class="rlab" style="margin-left:12px">Show</span><div class="chips">
+        <button class="tmchip ${S.tmGf === "todo" ? "on" : ""}" data-gf="todo">Not graded</button><button class="tmchip ${S.tmGf === "all" ? "on" : ""}" data-gf="all">All</button></div>
+        <label style="margin-left:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="gblind" ${S.tmBlind ? "checked" : ""}> Hide names</label></div></div>
+    <div class="card"><div class="row" style="justify-content:space-between;align-items:flex-start">
+      <div style="flex:1;min-width:260px"><h2 style="margin:0 0 4px">Free Response ${esc(q.label)} <span class="mutedtxt" style="font-size:.9rem">· ${fmtN(q.points)} point${+q.points === 1 ? "" : "s"} · ${graded}/${all.length} graded</span></h2>
+        ${multiV ? pq.map(x => `<details style="font-size:.95rem;margin:4px 0"><summary><b>Version ${esc(x.version)}</b> <span class="mutedtxt">(${all.filter(a => qOf(a).id === x.id).length} students)</span></summary>${x.context || ""}<div>${x.prompt}</div></details>`).join("")
+          : `<div style="font-size:.95rem">${q.prompt}</div>`}</div>
+      <div class="row" style="gap:6px">${easy.length ? `<button class="btn" id="gacc" title="Only responses where every rubric line was checked from an answer box (green ✓ / red ✗), with nothing to read">✓ Accept ${easy.length} clear-cut suggestion${easy.length === 1 ? "" : "s"}</button>` : ""}
+        ${ungr.length > easy.length ? `<button class="btn alt" id="gaccall" title="Confirms the suggested score for every response not graded yet. Read the yellow highlights first.">Accept all ${ungr.length} suggestions</button>` : ""}</div></div>
+      <p class="mutedtxt" style="margin:8px 0 0;font-size:.88rem">Checks are suggestions. <b style="color:#2E7D32">✓ auto</b> = number in the answer box matched the key. <b style="color:#B34A00">✓? found</b> = matching work spotted (highlighted in yellow). <b style="color:#7A8A99">? didn't find</b> = read it yourself; students say things many ways. Nothing counts until you confirm it.</p></div>
+    <div id="glist">${list.map(card).join("") || `<div class="card mutedtxt">${all.length ? "Everything here is graded. ✓ Click <b>All</b> to review." : "No submitted responses yet."}</div>`}</div>`;
+  body.querySelectorAll("[data-gq]").forEach(b => b.onclick = () => { S.tmGq = b.dataset.gq; tmGradeDraw(t); window.scrollTo(0, 0); });
+  body.querySelectorAll("[data-rsec]").forEach(b => b.onclick = () => { S.tmRsec = b.dataset.rsec; tmGradeDraw(t); });
+  body.querySelectorAll("[data-gf]").forEach(b => b.onclick = () => { S.tmGf = b.dataset.gf; tmGradeDraw(t); });
+  document.getElementById("gblind").onchange = e => { S.tmBlind = e.target.checked; tmGradeDraw(t); };
+  const save = async (a, els, pts, cm) => {
+    const q = qOf(a);
+    await rpc("tm_teacher_grade", { p_token: S.tok, p_attempt: a.id, p_q: q.id, p_elements: els == null ? null : JSON.stringify(els), p_points: pts, p_comment: cm });
+    if (pts == null) delete a.grades[q.id]; else a.grades[q.id] = { elements: els, points: pts, comment: cm, at: new Date().toISOString() };
+    a.pending = frqs.filter(x => (a.qids || []).includes(x.id) && !a.grades[x.id]).length;
+  };
+  const acceptAll = async (btn, who, msg) => {
+    if (!confirm(msg)) return;
+    btn.disabled = true;
+    try { for (const a of who) { const sg = sug.get(a.id); await save(a, Object.fromEntries(sg.els.map(e => [e.id, e.ok ? +e.pts : 0])), sg.pts, ""); } }
+    catch (e) { tmAlert(e.message); }
+    tmGradeDraw(t);
+  };
+  const ga = document.getElementById("gacc");
+  if (ga) ga.onclick = () => acceptAll(ga, easy, `Give ${easy.length} student${easy.length === 1 ? "" : "s"} the suggested score on ${q.label}? These are the ones checked entirely from answer boxes. You can still change any of them.`);
+  const gb = document.getElementById("gaccall");
+  if (gb) gb.onclick = () => acceptAll(gb, ungr, `Give all ${ungr.length} ungraded students the suggested score on ${q.label}?\n\nSome suggestions come from spotting work in their writing, and "didn't find it" lines count as 0, so a student who explained it in their own words could be shorted. You can change any score afterward.`);
+  document.getElementById("glist").querySelectorAll(".gcard").forEach(c => {
+    const a = all.find(x => x.id === +c.dataset.att), gp = c.querySelector(".gp");
+    const elsNow = () => Object.fromEntries([...c.querySelectorAll("[data-el]")].map(x => [x.dataset.el, x.checked ? +x.dataset.pts : 0]));
+    c.querySelectorAll("[data-el]").forEach(x => x.onchange = () => { gp.value = fmtN(Object.values(elsNow()).reduce((p, v) => p + v, 0)); });
+    c.querySelector("[data-ok]").onclick = async () => {
+      const pts = +gp.value; if (isNaN(pts) || pts < 0 || pts > q.points) return tmAlert(`Points must be between 0 and ${fmtN(q.points)}.`);
+      const y = window.scrollY;
+      try { await save(a, elsNow(), pts, c.querySelector(".gc").value.trim()); } catch (e) { return tmAlert(e.message); }
+      tmGradeDraw(t); window.scrollTo(0, y);
+    };
+    const un = c.querySelector("[data-clear]"); if (un) un.onclick = async () => { const y = window.scrollY;
+      try { await save(a, null, null, null); } catch (e) { return tmAlert(e.message); } tmGradeDraw(t); window.scrollTo(0, y); };
+  });
+}
+
+// ---- Questions: every slot with its versions side by side, key highlighted. Edit wording, points, rubric lines; remove (throw out) questions.
+async function tmQuestions(t) {
+  const body = document.getElementById("tmbody"); body.innerHTML = `<div class="card mutedtxt">Loading…</div>`;
+  let d; try { d = tmNormR(await rpc("tm_teacher_results", { p_token: S.tok, p_test: t.id })); } catch (e) { body.innerHTML = `<div class="card err">${esc(e.message)}</div>`; return; }
+  S.tmQd = d; tmQuestionsDraw(t);
+}
+function tmQuestionsDraw(t) {
+  const d = S.tmQd, body = document.getElementById("tmbody"); if (!body) return;
+  const Q = d.questions, vers = [...new Set(Q.map(q => q.version))].sort();
+  const slots = [...new Set(Q.map(q => q.sort))].sort((a, b) => a - b);
+  const took = q => d.attempts.filter(a => (a.qids || []).includes(q.id)).length;
+  const firstInGrp = q => !Q.some(x => x.grp && x.grp === q.grp && x.version === q.version && x.sort < q.sort && x.context === q.context);
+  const head = q => `<div class="vh">Version ${esc(q.version)} · ${fmtN(q.points)} pt${+q.points === 1 ? "" : "s"}
+      ${q.removed ? `<span class="rmtag">Removed</span>` : q.edited_at ? `<span class="edtag" title="Edited ${esc(new Date(q.edited_at).toLocaleString())}">edited</span>` : ""}
+      <span class="qact">${q.removed ? `<button class="btn alt sm" data-qrestore="${esc(q.id)}">↩ Restore</button>`
+        : `<button class="btn alt sm" data-qedit="${esc(q.id)}">✏️ Edit</button><button class="btn warn sm" data-qrm="${esc(q.id)}">🚫 Remove</button>`}</span></div>`;
+  const frqCard = q => `<div class="tmq ${q.removed ? "rm" : ""}" data-card="${esc(q.id)}">${head(q)}
+      ${q.context && firstInGrp(q) ? `<div class="ctx">${q.context}</div>` : ""}<div>${q.prompt}</div>
+      <p style="margin:8px 0 2px"><b>Answer boxes:</b> ${((q.spec || {}).fields || []).map(f => esc(f.label || (f.type === "table" ? "table " + (f.head || []).join(" ") : f.id))).join(" · ")}</p>
+      <b>Rubric</b><ol>${((q.answer || {}).elements || []).map(e => `<li class="key"><b>${fmtN(e.pts)}</b><span>${esc(e.label)}</span></li>`).join("")}</ol></div>`;
+  const card = q => q ? `<div class="tmq ${q.removed ? "rm" : ""}" data-card="${esc(q.id)}">${head(q)}
+      ${q.context ? `<div class="ctx">${q.context}</div>` : ""}<div>${q.prompt}</div>
+      ${q.kind === "mc" ? `<ol>${q.choices.map(c => `<li class="${c.id === (q.answer || {}).id ? "key" : ""}"><b>${esc(c.id)}</b><span>${c.html}</span>${c.id === (q.answer || {}).id ? " ✓" : ""}</li>`).join("")}</ol>`
+        : `<p style="margin:8px 0 0"><b>Answer:</b> <span class="numkey">${esc(tmNumKey(q))}</span> ${esc(q.suffix || "")}</p>`}</div>` : `<div class="tmq mutedtxt">No version here.</div>`;
+  const slotRm = list => { const live = list.filter(q => !q.removed); return list.length > 1 && live.length > 1 ? `<button class="btn warn sm" data-qrmall="${esc(live.map(q => q.id).join(","))}">🚫 Remove all versions</button>` : ""; };
+  const nRm = Q.filter(q => q.removed).length;
+  body.innerHTML = `<div class="card"><p style="margin:0 0 6px">${vers.length > 1
+      ? `Each question slot has a Version ${vers.join(" and ")}. With <b>Mixed</b> (Live tab), each student gets a random version of every slot, and questions that share a table or setup switch together. Students see choices in shuffled order; letters here are the key's letters.`
+      : "These are the questions students see, with the key highlighted. Students see choices in shuffled order."}</p>
+      <p style="margin:0" class="mutedtxt"><b>✏️ Edit</b> to fix wording, choices, the key, points, or FRQ rubric lines. <b>🚫 Remove</b> throws a question out: students stop seeing it, it no longer counts toward anyone's score or the points possible, and answers are kept so you can restore it.
+      Students already in the test see an edit the next time they open that question.${nRm ? ` <b>${nRm} removed.</b>` : ""}</p></div>
+    ${slots.map(n => { const fv = Q.filter(q => q.sort === n && q.kind === "frq").sort((a, b) => a.version.localeCompare(b.version));
+      if (fv.length) return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0 0 10px">Free Response ${esc(fv[0].label)}</h2>${slotRm(fv)}</div><div class="tmqgrid" style="--nv:${fv.length}">${fv.map(frqCard).join("")}</div></div>`;
+      const mv = vers.map(v => Q.find(q => q.sort === n && q.version === v));
+      return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0 0 10px">Question ${n}</h2>${slotRm(mv.filter(Boolean))}</div>
+      <div class="tmqgrid" style="--nv:${vers.length}">${mv.map(card).join("")}</div></div>`; }).join("")}`;
+  const edit = async (id, changes) => { await rpc("tm_teacher_edit", { p_token: S.tok, p_q: id, p_changes: JSON.stringify(changes) }); };
+  const reload = async () => { const y = window.scrollY; await renderTests(); window.scrollTo(0, y); };     // also refreshes the test's question count and points
+  const rmMsg = list => { const n = list.reduce((p, q) => p + took(q), 0);
+    return `Remove ${list.length > 1 ? "all versions of " : ""}${list[0].kind === "frq" ? "Free Response " + list[0].label : "Question " + list[0].sort}${list.length === 1 && vers.length > 1 ? ` (Version ${list[0].version})` : ""} from the test?\n\n`
+      + `Students won't see it${n ? `, and it won't count for the ${n} student${n === 1 ? "" : "s"} who already got it` : ""}. Their answers are kept, and you can restore it anytime.`; };
+  body.querySelectorAll("[data-qrm]").forEach(b => b.onclick = async () => { const q = Q.find(x => x.id === b.dataset.qrm);
+    if (!confirm(rmMsg([q]))) return; try { await edit(q.id, { removed: true }); await reload(); } catch (e) { tmAlert(e.message); } });
+  body.querySelectorAll("[data-qrmall]").forEach(b => b.onclick = async () => { const list = b.dataset.qrmall.split(",").map(id => Q.find(x => x.id === id));
+    if (!confirm(rmMsg(list))) return; try { for (const q of list) await edit(q.id, { removed: true }); await reload(); } catch (e) { tmAlert(e.message); } });
+  body.querySelectorAll("[data-qrestore]").forEach(b => b.onclick = async () => { try { await edit(b.dataset.qrestore, { removed: false }); await reload(); } catch (e) { tmAlert(e.message); } });
+  body.querySelectorAll("[data-qedit]").forEach(b => b.onclick = () => tmEditCard(t, Q.find(x => x.id === b.dataset.qedit), Q, edit, reload));
+}
+// Turn one question card into an editor (click-and-type; pictures and tables stay in place)
+function tmEditCard(t, q, Q, edit, reload) {
+  const el = document.querySelector(`[data-card="${CSS.escape(q.id)}"]`); if (!el) return;
+  const shares = q.context ? Q.filter(x => x.id !== q.id && x.version === q.version && x.context === q.context && (x.grp || x.id) === (q.grp || q.id)) : [];
+  const els = ((q.answer || {}).elements || []);
+  el.classList.add("editing");
+  el.innerHTML = `<div class="vh">Editing Version ${esc(q.version)}${q.kind === "frq" ? ` · Free Response ${esc(q.label)}` : ` · Question ${q.sort}`}</div>
+    ${q.context ? `<div class="edl">Shared setup${shares.length ? ` <span style="text-transform:none;font-weight:600">(also used by ${shares.length} other question${shares.length === 1 ? "" : "s"}; editing it changes all of them)</span>` : ""}</div>
+      <div contenteditable="true" class="ctx" id="ed_ctx">${q.context}</div>` : ""}
+    <div class="edl">Question</div><div contenteditable="true" id="ed_prompt">${q.prompt}</div>
+    ${q.kind === "mc" ? `<div class="edl">Choices <span style="text-transform:none;font-weight:600">(select the correct answer)</span></div>
+      ${q.choices.map(c => `<div class="edch"><label><input type="radio" name="ed_key" value="${esc(c.id)}" ${c.id === (q.answer || {}).id ? "checked" : ""}> ${esc(c.id)}</label><div contenteditable="true" data-edc="${esc(c.id)}">${c.html}</div></div>`).join("")}
+      <div class="edl">Points</div><input type="number" id="ed_pts" min="0.5" max="50" step="0.5" value="${fmtN(q.points)}" style="width:80px">`
+    : q.kind === "frq" ? `<div class="edl">Rubric lines <span style="text-transform:none;font-weight:600">(points for the part = their total; the auto-check behind each line stays the same)</span></div>
+      ${els.map(e => `<div class="edrub"><input type="number" min="0" max="20" step="0.5" data-erp="${esc(e.id)}" value="${fmtN(e.pts)}" aria-label="Points"><input type="text" maxlength="300" data-erl="${esc(e.id)}" value="${esc(e.label)}" aria-label="Rubric line"></div>`).join("")}`
+    : `<div class="edl">Accepted answer <span style="text-transform:none;font-weight:600">(separate more than one with "or")</span></div>
+      <div class="row"><input type="text" id="ed_num" value="${esc((Array.isArray((q.answer || {}).v) ? q.answer.v : [(q.answer || {}).v]).join(" or "))}" style="width:180px">
+        <label class="mutedtxt">± <input type="number" id="ed_tol" min="0" step="any" value="${+(q.answer || {}).tol || 0}" style="width:80px"></label></div>
+      <div class="edl">Points</div><input type="number" id="ed_pts" min="0.5" max="50" step="0.5" value="${fmtN(q.points)}" style="width:80px">`}
+    <div class="edfoot"><button class="btn" id="ed_save">Save changes</button><button class="btn alt" id="ed_cancel">Cancel</button>
+      <span class="mutedtxt" style="font-size:.82rem">Tip: paste plain text; drag a picture out by mistake? Cancel undoes everything.</span></div>`;
+  el.querySelectorAll("[contenteditable]").forEach(ce => ce.addEventListener("paste", e => { e.preventDefault(); document.execCommand("insertText", false, (e.clipboardData || window.clipboardData).getData("text/plain")); }));
+  el.querySelector("#ed_prompt").focus();
+  el.querySelector("#ed_cancel").onclick = () => tmQuestionsDraw(t);
+  el.querySelector("#ed_save").onclick = async () => {
+    const ch = {}, clean = h => h.replace(/<br\s*\/?>\s*$/i, "").trim();
+    const pr = clean(el.querySelector("#ed_prompt").innerHTML); if (pr !== q.prompt) ch.prompt = pr;
+    const cx = el.querySelector("#ed_ctx"); if (cx && clean(cx.innerHTML) !== q.context) ch.context = clean(cx.innerHTML);
+    if (q.kind === "mc") {
+      const cs = q.choices.map(c => ({ id: c.id, html: clean(el.querySelector(`[data-edc="${CSS.escape(c.id)}"]`).innerHTML) }));
+      if (cs.some((c, k) => c.html !== q.choices[k].html)) ch.choices = cs;
+    }
+    if (q.kind === "frq") {
+      const ne = els.map(e => ({ id: e.id, label: el.querySelector(`[data-erl="${CSS.escape(e.id)}"]`).value.trim(), pts: +el.querySelector(`[data-erp="${CSS.escape(e.id)}"]`).value }));
+      if (ne.some(e => isNaN(e.pts) || e.pts < 0)) return tmAlert("Rubric points must be 0 or more.");
+      if (ne.some((e, k) => e.label !== els[k].label || e.pts !== +els[k].pts)) ch.elements = ne;
+    } else { const p = +el.querySelector("#ed_pts").value; if (!(p > 0)) return tmAlert("Points must be more than 0."); if (p !== +q.points) ch.points = p; }
+    let key = q.kind === "mc" ? (el.querySelector("[name=ed_key]:checked") || {}).value : null;
+    let keyChanged = key && key !== (q.answer || {}).id, keyJson = keyChanged ? { id: key } : null;
+    if (q.kind === "numeric") {
+      const vs = el.querySelector("#ed_num").value.split(/\s*(?:or|,|;)\s*/i).filter(Boolean).map(x => { const m = x.replace(/−/g, "-").match(/^(-?\d*\.?\d+)(?:\s*\/\s*(-?\d*\.?\d+))?$/); return m ? (m[2] ? +m[1] / +m[2] : +m[1]) : NaN; });
+      const tol = +el.querySelector("#ed_tol").value || 0;
+      if (!vs.length || vs.some(isNaN)) return tmAlert("Type the answer as a number (fractions like 3/4 are fine).");
+      const nk = { v: vs.length === 1 ? vs[0] : vs, ...(tol ? { tol } : {}) };
+      if (JSON.stringify(nk) !== JSON.stringify({ v: (q.answer || {}).v, ...(+(q.answer || {}).tol ? { tol: +q.answer.tol } : {}) })) { keyChanged = true; keyJson = nk; }
+    }
+    if (!Object.keys(ch).length && !keyChanged) return tmQuestionsDraw(t);
+    if ((keyChanged || ch.points || ch.elements) && !confirm("Scores for students who already took this question will update to match. Continue?")) return;
+    const b = el.querySelector("#ed_save"); b.disabled = true; b.textContent = "Saving…";
+    try { if (Object.keys(ch).length) await edit(q.id, ch);
+          if (keyChanged) await rpc("tm_teacher_key", { p_token: S.tok, p_q: q.id, p_answer: keyJson });
+          await reload(); tmAlert("Saved.", true); }
+    catch (e) { b.disabled = false; b.textContent = "Save changes"; tmAlert(e.message); }
+  };
+}
+
+// ---- Settings
+function tmSettings(t) {
+  document.getElementById("tmbody").innerHTML = `<div class="card" style="max-width:560px">
+    <label style="display:block;margin-bottom:10px"><b>Title</b><br><input id="st_title" type="text" value="${esc(t.title)}" style="width:100%"></label>
+    <label style="display:block;margin-bottom:10px"><b>Time limit (minutes)</b><br><input id="st_min" type="number" min="1" max="300" value="${t.minutes}" style="width:100px"> <span class="mutedtxt">A class can have its own time on the Live tab.</span></label>
+    ${[["allow_back", "Students can go back to earlier questions"], ["calculator", "Desmos calculator available"], ["shuffle_questions", "Shuffle question order for each student (questions that share a table or graph stay together)"], ["shuffle_choices", "Shuffle answer-choice order for each student"]]
+      .map(([k, l]) => `<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="st_${k}" ${t[k] ? "checked" : ""}> ${l}</label>`).join("")}
+    <p class="mutedtxt">Changes apply to students who start after you save. Anyone already in the test keeps their order and time.</p>
+    <button class="btn" id="st_save">Save settings</button></div>`;
+  document.getElementById("st_save").onclick = async () => {
+    const v = id => document.getElementById(id);
+    try { await rpc("tm_teacher_settings", { p_token: S.tok, p_test: t.id, p_settings: { title: v("st_title").value, minutes: +v("st_min").value,
+      allow_back: v("st_allow_back").checked, calculator: v("st_calculator").checked, shuffle_questions: v("st_shuffle_questions").checked, shuffle_choices: v("st_shuffle_choices").checked } });
+      await tmReloadTests(); tmAlert("Settings saved.", true); renderTests(); } catch (e) { tmAlert(e.message); } };
+}

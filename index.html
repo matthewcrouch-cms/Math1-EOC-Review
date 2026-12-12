@@ -109,7 +109,9 @@ function showPin(id, name, back) {
       busy = true;
       try {
         const r = await rpc("hw_login", { p_student: id, p_pin: pin });
-        state.token = r.token; store.set("eoc_token", r.token); document.onkeydown = null; state.me = null; go(store.get("eoc_tab") || "homework");
+        state.token = r.token; store.set("eoc_token", r.token); document.onkeydown = null; state.me = null;
+        if (NEXT) { location.href = NEXT; return; }
+        go(store.get("eoc_tab") || "homework");
       } catch (e) {
         document.getElementById("perr").innerHTML = `<div class="err">${esc(e.message)}</div>`;
         pin = ""; dots(); busy = false;
@@ -128,19 +130,26 @@ async function logout() {
 }
 
 // ---------------- TABS ----------------
+// Tests tab shows only when the student has a test open, in progress, or submitted (Test mode lives on test.html)
+const NEXT = new URLSearchParams(location.search).get("next") === "test.html" ? "test.html" : null;
 const TABS = [["warmups", "☀️ Warm-Ups"], ["review", "🎡 In-Class Review"], ["homework", "📝 Homework"]];
 function stopPoll() { if (state.poll) { clearInterval(state.poll); state.poll = null; } }
-function tabsHtml(on) { return `<nav class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${on === k ? "on" : ""}">${l}</button>`).join("")}</nav>`; }
+function tabsHtml(on) { return `<nav class="tabs">${TABS.concat(state.hasTests ? [["tests", "📋 Tests"]] : []).map(([k, l]) => `<button data-tab="${k}" class="${on === k ? "on" : ""}">${l}</button>`).join("")}</nav>`; }
 function wireTabs() { app.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => go(b.dataset.tab)); }
 function go(tab) {
+  if (tab === "tests") { location.href = "test.html"; return; }
   store.set("eoc_tab", tab);
   if (tab === "review") return showClassReview();
   if (tab === "warmups") return showWarmups();
   return showList();
 }
+async function loadTests() {
+  try { const th = await rpc("tm_student_home", { p_token: state.token }); state.hasTests = (th.tests || []).length > 0; } catch (e) { state.hasTests = false; }
+}
 async function ensureMe() {
   if (state.me) return true;
   try { state.me = await rpc("hw_my_assignments", { p_token: state.token }); } catch (e) { handle(e); return false; }
+  await loadTests();
   who.innerHTML = `<span>${esc(state.me.name)}</span><button class="linkbtn" id="lo">Log out</button>`;
   document.getElementById("lo").onclick = logout;
   return true;
@@ -386,7 +395,7 @@ async function showList() {
   stopPoll(); calc.hide(); drawer.close();
   app.innerHTML = `<div class="center">Loading your homework…</div>`;
   let d; try { d = await rpc("hw_my_assignments", { p_token: state.token }); } catch (e) { return handle(e); }
-  state.me = d;
+  state.me = d; await loadTests();
   who.innerHTML = `<span>${esc(d.name)}</span><button class="linkbtn" id="lo">Log out</button>`;
   document.getElementById("lo").onclick = logout;
   const list = [...d.assignments].sort((a, b) => a.sort - b.sort);
@@ -611,7 +620,7 @@ async function takeHint(pid) {
   state.confirm = null; rerenderPart(pid);
 }
 
-state.token ? go(store.get("eoc_tab") || "homework") : showLogin();
+state.token && NEXT ? (location.href = NEXT) : state.token ? go(store.get("eoc_tab") || "homework") : showLogin();
 </script>
 </body>
 </html>
