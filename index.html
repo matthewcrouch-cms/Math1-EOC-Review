@@ -394,15 +394,18 @@ function dueLine(a) {
 }
 
 // ---------------- PROGRESS DASHBOARD (top of the Homework tab; drawing lives in js/progress.js) ----------------
-function progressHtml(list, pg) {
-  const raw = Object.fromEntries((pg.nights || []).map(n => [n.id, n]));
-  const nights = list.map(a => ({ ...a, raw: +(raw[a.id] || {}).raw || 0, started: !!(raw[a.id] || {}).started || a.done > 0 }));
+function progressHtml(list, pg, preview) {
+  const raw = Object.fromEntries((pg.nights || []).map(n => [n.id, n])), now = new Date();
+  // The teacher's test student has every night open; for the dashboard use the real dates so the preview matches what students see.
+  const realStatus = a => !a.opens || now < new Date(a.opens) ? "upcoming" : now <= new Date(a.due) ? "open" : now <= new Date(a.closes) ? "late" : "closed";
+  const nights = list.map(a => ({ ...a, status: preview ? realStatus(a) : a.status, raw: +(raw[a.id] || {}).raw || 0, started: !!(raw[a.id] || {}).started || a.done > 0 }));
   const P = EOCProg, sum = P.summarize(nights), st = P.status(sum), first = sum.makeup[0];
   const topics = (pg.topics || []).filter(t => t.tried >= 3).map(t => ({ ...t, pct: Math.round(100 * t.first / t.tried) })).sort((a, b) => b.pct - a.pct);
   // Topics to review: under 80% right on the first try (weakest first). Strongest: the best of the rest.
   const worst = topics.filter(t => t.pct < 80).reverse().slice(0, 3), best = topics.filter(t => !worst.includes(t)).slice(0, 3);
   const trow = (t, cls) => `<button class="ptopic" data-t="${esc(t.topic)}" title="Open the review page for this topic"><span>${esc(EOC.topicName(t.topic))}</span><em class="${cls}">${t.pct}% first try</em></button>`;
   return `<div class="pdash">
+    ${preview ? `<p style="color:var(--muted);font-size:.85rem;margin:0 0 10px">👁 Preview: this is the progress dashboard students see, filled in with your test student's work.</p>` : ""}
     <div class="pban ${st.cls}"><span>${st.icon}</span><span>${esc(st.text)}</span>
       ${first ? `<button class="btn" data-go="${esc(first.id)}">${sum.makeup.length > 1 ? "Catch up: start" : "Finish"} ${esc(first.title)} →</button>` : ""}</div>
     ${P.strip(nights, { attr: n => `data-go="${esc(n.id)}"` })}
@@ -438,7 +441,7 @@ async function showList() {
     ${d.is_test ? `<div class="banner">Teacher preview: you're the hidden Test Student. Every night is open, and nothing here counts.</div>` : ""}
     <h1>EOC Review Homework</h1>
     <p class="sub">Each night is worth 100 points. Questions marked <span class="chip nocalc">No calculator</span> are practice for the first 19 questions of the EOC.</p>
-    ${pg && !d.is_test ? progressHtml(list, pg) : ""}
+    ${pg ? progressHtml(list, pg, d.is_test) : ""}
     <div class="tools">
       <button class="toolbtn" data-t="hub">📘 Review topics</button>
       <a class="toolbtn" href="help.html" target="_blank" rel="noopener" style="text-decoration:none">❓ How this site works</a>
