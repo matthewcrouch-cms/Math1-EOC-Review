@@ -84,13 +84,26 @@
     const ov = document.createElement("div"); ov.className = "overlay";
     ov.innerHTML = `<div class="modal" style="max-width:820px">
       <h2><span>📋 Paste parent emails</span><button class="x" id="fx">×</button></h2>
-      <p class="sub" style="margin-top:-4px">Paste straight from a spreadsheet, a PowerSchool or Canvas export, or a list in an email. Each line should have a student's name and one or more emails, in any order and with any extra columns. Lines without an email are skipped.</p>
+      <p class="sub" style="margin-top:-4px">Upload a CSV, or paste straight from a spreadsheet, a PowerSchool or Canvas export, or a list in an email. Each row should have a student's name and one or more emails, in any order and with any extra columns. Rows without an email are skipped.</p>
+      <div class="row" style="margin-bottom:8px"><label class="btn alt" style="cursor:pointer">📄 Upload a CSV<input type="file" id="fcsv" accept=".csv,.txt,text/csv" hidden></label>
+        <span class="mutedtxt" id="fcsvname">or paste below</span></div>
       <textarea id="fpaste" rows="9" style="width:100%;font-family:monospace;font-size:.85rem" placeholder="Ortiz, Ben    ben.parent@gmail.com; other.guardian@yahoo.com&#10;Maya Ruiz - mruiz.family@outlook.com"></textarea>
       <div class="row" style="margin-top:8px"><button class="btn" id="fgo">Find matches</button><span class="mutedtxt">Nothing is saved until you click Save.</span></div>
       <div id="fres"></div></div>`;
     document.body.appendChild(ov);
     const close = () => ov.remove();
     ov.querySelector("#fx").onclick = close; ov.onclick = e => { if (e.target === ov) close(); };
+    ov.querySelector("#fcsv").onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      const text = (await f.text()).replace(/^\uFEFF/, "");
+      // one student per row: commas between columns become tabs; commas inside quotes ("Last, First") stay
+      const rows = []; let row = "", q = false;
+      for (const ch of text) { if (ch === '"') q = !q; else if (ch === "," && !q) row += "\t"; else if ((ch === "\n" || ch === "\r") && !q) { if (row.trim()) rows.push(row); row = ""; } else row += ch; }
+      if (row.trim()) rows.push(row);
+      ov.querySelector("#fpaste").value = rows.join("\n");
+      ov.querySelector("#fcsvname").textContent = `${f.name}: ${rows.length} row${rows.length === 1 ? "" : "s"}`;
+      ov.querySelector("#fgo").click();
+    };
     ov.querySelector("#fgo").onclick = () => {
       const r = parse(ov.querySelector("#fpaste").value, roster), box = ov.querySelector("#fres");
       const missing = roster.filter(s => !r.matched.some(m => m.s.id === s.id) && !(fam[s.id] || {}).emails?.length);
