@@ -24,6 +24,7 @@
 
 <script src="js/config.js"></script>
 <script src="js/common.js"></script>
+<script src="js/progress.js"></script>
 <script src="js/review-data.js"></script>
 <script src="js/released-data.js"></script>
 <script src="js/released.js"></script>
@@ -392,10 +393,43 @@ function dueLine(a) {
   return a.due ? `Due ${fmtDate(a.due)} at ${fmtTime(a.due)}` : "Open";
 }
 
+// ---------------- PROGRESS DASHBOARD (top of the Homework tab; drawing lives in js/progress.js) ----------------
+function progressHtml(list, pg) {
+  const raw = Object.fromEntries((pg.nights || []).map(n => [n.id, n]));
+  const nights = list.map(a => ({ ...a, raw: +(raw[a.id] || {}).raw || 0, started: !!(raw[a.id] || {}).started || a.done > 0 }));
+  const P = EOCProg, sum = P.summarize(nights), st = P.status(sum), first = sum.makeup[0];
+  const topics = (pg.topics || []).filter(t => t.tried >= 3).map(t => ({ ...t, pct: Math.round(100 * t.first / t.tried) })).sort((a, b) => b.pct - a.pct);
+  // Topics to review: under 80% right on the first try (weakest first). Strongest: the best of the rest.
+  const worst = topics.filter(t => t.pct < 80).reverse().slice(0, 3), best = topics.filter(t => !worst.includes(t)).slice(0, 3);
+  const trow = (t, cls) => `<button class="ptopic" data-t="${esc(t.topic)}" title="Open the review page for this topic"><span>${esc(EOC.topicName(t.topic))}</span><em class="${cls}">${t.pct}% first try</em></button>`;
+  return `<div class="pdash">
+    <div class="pban ${st.cls}"><span>${st.icon}</span><span>${esc(st.text)}</span>
+      ${first ? `<button class="btn" data-go="${esc(first.id)}">${sum.makeup.length > 1 ? "Catch up: start" : "Finish"} ${esc(first.title)} →</button>` : ""}</div>
+    ${P.strip(nights, { attr: n => `data-go="${esc(n.id)}"` })}
+    ${P.legend()}
+    <div class="pstats">
+      <div class="pstat"><b>${sum.done} / ${sum.total}</b><span>nights done (70+ points)</span></div>
+      <div class="pstat ${sum.missing.length ? "bad" : ""}"><b>${sum.missing.length}</b><span>missing</span></div>
+      <div class="pstat"><b>${sum.avg == null ? "—" : sum.avg}</b><span>average on nights due so far</span></div>
+      <div class="pstat"><b>${sum.days}</b><span>days until the EOC (1/14)</span></div>
+    </div>
+    ${sum.missing.length || topics.length ? `<div class="pcols">
+      ${sum.missing.length ? `<div class="pbox"><h3>📌 Still to do</h3>
+        ${sum.missing.map(n => `<div class="pmiss"><span><b>${esc(n.title)}</b> · ${n.status === "closed" ? "closed" : `${Math.round(n.raw)} of 70 points · open until ${fmtDate(n.closes)}`}</span>
+          ${n.status === "closed" ? "" : `<button class="btn alt" data-go="${esc(n.id)}">${n.started ? "Finish" : "Start"}</button>`}</div>`).join("")}
+        <p style="color:var(--muted);font-size:.82rem;margin:6px 0 0">Late work still counts here once you reach 70 (the late penalty still applies to the grade).</p></div>` : ""}
+      ${topics.length ? `<div class="pbox">${best.length ? `<h3>💪 Strongest topics</h3>${best.map(t => trow(t, "hi")).join("")}` : ""}
+        <h3 style="margin-top:${best.length ? 10 : 0}px">🎯 Topics to review</h3>${worst.length ? worst.map(t => trow(t, "lo")).join("")
+          : `<p style="color:var(--muted);font-size:.88rem;margin:2px 0">Nothing flagged yet: you're getting at least 80% right on the first try in every topic so far.</p>`}
+        <p style="color:var(--muted);font-size:.8rem;margin:6px 0 0">Click a topic to review it. Based on questions you've finished (3 or more per topic).</p></div>` : ""}
+    </div>` : ""}
+  </div>`;
+}
+
 async function showList() {
   stopPoll(); calc.hide(); drawer.close();
   app.innerHTML = `<div class="center">Loading your homework…</div>`;
-  let d; try { d = await rpc("hw_my_assignments", { p_token: state.token }); } catch (e) { return handle(e); }
+  let d, pg; try { [d, pg] = await Promise.all([rpc("hw_my_assignments", { p_token: state.token }), rpc("hw_progress", { p_token: state.token }).catch(() => null)]); } catch (e) { return handle(e); }
   state.me = d; await loadTests();
   who.innerHTML = `<span>${esc(d.name)}</span><button class="linkbtn" id="lo">Log out</button>`;
   document.getElementById("lo").onclick = logout;
@@ -404,6 +438,7 @@ async function showList() {
     ${d.is_test ? `<div class="banner">Teacher preview: you're the hidden Test Student. Every night is open, and nothing here counts.</div>` : ""}
     <h1>EOC Review Homework</h1>
     <p class="sub">Each night is worth 100 points. Questions marked <span class="chip nocalc">No calculator</span> are practice for the first 19 questions of the EOC.</p>
+    ${pg && !d.is_test ? progressHtml(list, pg) : ""}
     <div class="tools">
       <button class="toolbtn" data-t="hub">📘 Review topics</button>
       <a class="toolbtn" href="help.html" target="_blank" rel="noopener" style="text-decoration:none">❓ How this site works</a>
@@ -423,7 +458,7 @@ async function showList() {
       </button>`).join("") || `<p class="center">No homework yet.</p>`}
     </div>`;
   wireTabs();
-  app.querySelectorAll(".acard").forEach(b => b.onclick = () => showAssignment(b.dataset.id));
+  app.querySelectorAll(".acard, [data-go]").forEach(b => b.onclick = () => showAssignment(b.dataset.id || b.dataset.go));
   app.querySelectorAll("[data-t]").forEach(b => b.onclick = () => b.dataset.t === "hub" ? showReviewHub(true) : drawer.open(b.dataset.t));
 }
 

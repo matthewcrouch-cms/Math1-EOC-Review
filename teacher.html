@@ -110,6 +110,9 @@
   .vbtn{background:var(--blue-lt);color:var(--blue-dk);border:1.5px solid #B9D7EE;border-radius:8px;padding:2px 10px;font-weight:800;font-size:.85rem}
   .vbtn.b{background:var(--orange-lt);color:#B34A00;border-color:#F8C9A3} .vbtn small{font-weight:600;opacity:.75}
   .tmq .numkey{background:#E8F5E9;color:#1B5E20;font-weight:800;border-radius:8px;padding:1px 9px}
+  .pgchip{display:inline-block;border-radius:99px;padding:3px 11px;font-weight:800;font-size:.88rem}
+  .pgchip.ok{background:#E8F5E9;color:#1B5E20} .pgchip.warn{background:#FFF4D6;color:#7A5200} .pgchip.bad{background:#FDECEC;color:#A61B1B}
+  .linkbtn2.on{font-weight:800;text-decoration:underline}
   .soon{max-width:640px;margin:30px auto;text-align:center}
   .soon .big{font-size:2.6rem}
   .hbtn{background:var(--orange);color:#fff;border:none;border-radius:8px;padding:7px 12px;font-weight:700}
@@ -293,6 +296,7 @@
 <script src="js/config.js"></script>
 <script src="js/common.js"></script>
 <script src="js/review-data.js"></script>
+<script src="js/progress.js"></script>
 <script src="js/released-data.js"></script>
 <script src="js/released.js"></script>
 <script>
@@ -367,7 +371,7 @@ function groups() {
   return [
     { k: "warm", l: "☀️ Warm-Ups", tabs: [["warmups", "Warm-Ups"]] },
     { k: "rv", l: "🎡 In-Class Review", tabs: [["review", "In-Class Review"]] },
-    { k: "hw", l: "📝 Homework", tabs: [["grades", "Gradebook"], ["insights", "Insights"], ["schedule", "Due dates"], ["key", "Answer key"], ["export", "Export to Canvas"]] },
+    { k: "hw", l: "📝 Homework", tabs: [["grades", "Gradebook"], ["progress", "Progress"], ["insights", "Insights"], ["schedule", "Due dates"], ["key", "Answer key"], ["export", "Export to Canvas"]] },
     ...(S.testsOn ? [{ k: "tests", l: "📋 Tests", tabs: [["tmlive", "Live"], ["tmresults", "Results"], ["tmgrade", "Grade free response"], ["tmquestions", "Questions"], ["tmsettings", "Settings"]] }] : []),
     { k: "setup", l: "⚙️ Setup", tabs: [["roster", "Classes & PINs"], ...(D().me.is_admin ? [["admin", "Admin"]] : [])] },
   ];
@@ -409,7 +413,7 @@ function render() {
   document.getElementById("mpw").onclick = () => { menu.hidden = true; goTab("account"); };
   document.getElementById("mlo").onclick = logout;
   document.body.classList.toggle("rvpresent", S.tab === "review");
-  ({ warmups: renderWarmups, review: renderReviewTab, grades: renderGrades, insights: renderInsights, roster: renderRoster, schedule: renderSchedule, export: renderExport,
+  ({ warmups: renderWarmups, review: renderReviewTab, grades: renderGrades, progress: renderProgress, insights: renderInsights, roster: renderRoster, schedule: renderSchedule, export: renderExport,
      key: renderKey, admin: renderAdmin, account: renderAccount, tmlive: renderTests, tmresults: renderTests, tmgrade: renderTests, tmquestions: renderTests, tmsettings: renderTests })[S.tab]();
 }
 document.addEventListener("click", e => { const m = document.getElementById("acctmenu"); if (m && !m.hidden && !e.target.closest(".hright")) m.hidden = true; });
@@ -488,6 +492,51 @@ function detail(sid, aid) {
     ov.querySelector("#rn").onclick = () => { close(); detail(sid, aid); };
     ov.querySelector("#ry").onclick = async () => { await call("t_reset_work", { p_student: sid, p_assignment: aid }, "Work reset."); close(); refresh(); };
   };
+}
+
+// ---------------- PROGRESS (who's on track; same rules as the student Homework tab, see js/progress.js) ----------------
+// Score before late deductions, so a night made up late counts as done at 70+ (the gradebook keeps the late penalty).
+function rawPct(st) {
+  if (!st || !st.done || !st.correct) return 0;
+  const sc = D().scoring, hc = st.hint > 0 ? +(sc.hint_costs || [])[st.hint - 1] || 0 : 0;
+  return Math.max(+sc.floor_pct, 100 - hc - st.wrong * +sc.wrong_pct);
+}
+function nightsFor(stu, sm) {
+  const now = new Date();
+  return D().assignments.map(a => {
+    const ext = extFor(stu.id, a.id), due = ext ? ext.due : a.due, closes = ext ? ext.closes : a.closes;
+    const status = !a.opens || now < new Date(a.opens) ? "upcoming" : now <= new Date(due) ? "open" : now <= new Date(closes) ? "late" : "closed";
+    const x = summary(stu, a, sm), raw = a.parts.reduce((t, p) => t + p.points * rawPct(sm[stu.id + "|" + p.id]) / 100, 0);
+    return { id: a.id, title: a.title, opens: a.opens, due, closes, status, raw, score: x.score, started: x.started > 0 };
+  });
+}
+function renderProgress() {
+  const sm = stateMap(), P = EOCProg;
+  if (!D().classes.length) { app.innerHTML = `<div class="card">Add a class on <b>⚙️ Setup → Classes & PINs</b> first.</div>`; return; }
+  if (!S.pgSort) S.pgSort = "behind";
+  const rows = students().map(s => { const n = nightsFor(s, sm), sum = P.summarize(n); return { s, n, sum, behind: sum.missing.length }; });
+  rows.sort((a, b) => S.pgSort === "behind" ? b.behind - a.behind || (a.sum.avg ?? 0) - (b.sum.avg ?? 0) || a.s.last.localeCompare(b.s.last) : a.s.last.localeCompare(b.s.last) || a.s.first.localeCompare(b.s.first));
+  const onTrack = rows.filter(r => !r.behind).length, one = rows.filter(r => r.behind === 1).length, more = rows.filter(r => r.behind > 1).length;
+  app.innerHTML = `
+    <div class="row" style="justify-content:space-between"><div><h1>Progress</h1>
+      <p class="sub">Who's on track, night by night. A night counts as <b>done at ${P.DONE_AT}+ points</b> (before late deductions, so made-up work turns green). Students see the same strip on their Homework tab. Click a tile for details or an extension.</p></div>
+      <div class="row">${classPicker()}<button class="btn alt" id="rf">↻ Refresh</button></div></div>
+    ${rows.length ? `
+    <div class="row" style="gap:10px;margin-bottom:12px">
+      <span class="pgchip ok">🟢 ${onTrack} on track</span><span class="pgchip warn">🟡 ${one} one night behind</span><span class="pgchip bad">🔴 ${more} two or more behind</span>
+      <span style="margin-left:auto" class="mutedtxt">Sort: <button class="linkbtn2 ${S.pgSort === "behind" ? "on" : ""}" data-sort="behind">most behind first</button> · <button class="linkbtn2 ${S.pgSort === "name" ? "on" : ""}" data-sort="name">name</button></span></div>
+    <div class="card scroll" style="padding:0"><table class="t">
+      <tr><th>Student</th>${S.cls === "all" ? "<th>Class</th>" : ""}<th>Nights</th><th class="c">Done</th><th class="c">Missing</th><th class="c" title="Average score on nights already due (with late penalties, like the gradebook)">Average</th></tr>
+      ${rows.map(r => `<tr><td><b>${esc(r.s.last)}</b>, ${esc(r.s.first)}</td>${S.cls === "all" ? `<td class="mutedtxt">${esc(className(r.s.class_id))}</td>` : ""}
+        <td>${P.strip(r.n, { small: true, attr: n => `data-s="${r.s.id}" data-a="${esc(n.id)}"` })}</td>
+        <td class="c"><b>${r.sum.done}</b> / ${r.sum.total}</td>
+        <td class="c">${r.behind ? `<span class="pgchip ${r.behind > 1 ? "bad" : "warn"}" title="${esc(r.sum.missing.map(n => n.title).join(", "))}">${r.behind}</span>` : `<span class="good">✓</span>`}</td>
+        <td class="c"><b>${r.sum.avg == null ? "—" : r.sum.avg}</b></td></tr>`).join("")}
+    </table></div>${P.legend()}` : `<div class="card">No students in this class yet.</div>`}`;
+  document.getElementById("rf").onclick = refresh;
+  wireClassPicker(renderProgress);
+  app.querySelectorAll("[data-sort]").forEach(b => b.onclick = () => { S.pgSort = b.dataset.sort; renderProgress(); });
+  app.querySelectorAll(".ptile[data-s]").forEach(b => b.onclick = () => detail(+b.dataset.s, b.dataset.a));
 }
 
 // ---------------- INSIGHTS ----------------
