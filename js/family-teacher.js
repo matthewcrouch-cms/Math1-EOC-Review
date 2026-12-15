@@ -149,6 +149,59 @@
     ov.querySelector("#pcopy").onclick = async () => { try { await navigator.clipboard.writeText(m.body); toast("Copied.", true); } catch (e) { toast("Couldn't copy here."); } };
   }
 
+  // ---- Open all: desktop = one zip of Outlook draft files (.eml); web = one tab per draft ----
+  const enc = new TextEncoder();
+  const CRC = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = b => { let c = 0xFFFFFFFF; for (const x of b) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  function zip(files) {                    // plain "stored" zip, no compression; files = [{name, data: Uint8Array}]
+    const parts = [], dir = []; let off = 0;
+    const u16 = v => [v & 255, (v >>> 8) & 255], u32 = v => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+    for (const f of files) {
+      const nm = enc.encode(f.name), c = crc32(f.data), sz = f.data.length;
+      const head = [0x50, 0x4b, 3, 4, ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(sz), ...u32(sz), ...u16(nm.length), ...u16(0)];
+      parts.push(new Uint8Array(head), nm, f.data);
+      dir.push(new Uint8Array([0x50, 0x4b, 1, 2, ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(sz), ...u32(sz), ...u16(nm.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nm);
+      off += head.length + nm.length + sz;
+    }
+    const dsz = dir.reduce((t, d) => t + d.length, 0);
+    return new Blob([...parts, ...dir, new Uint8Array([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(files.length), ...u16(files.length), ...u32(dsz), ...u32(off), 0, 0])], { type: "application/zip" });
+  }
+  // An unsent Outlook message: double-click (or select all + Enter) opens it as a draft ready to send
+  const b64 = s => btoa(String.fromCharCode(...enc.encode(s)));
+  const eml = (to, m) => enc.encode([`To: ${to.join(", ")}`, `Subject: =?UTF-8?B?${b64(m.subject)}?=`, "X-Unsent: 1", "MIME-Version: 1.0",
+    "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", b64(m.body.replace(/\n/g, "\r\n")).replace(/.{76}/g, "$&\r\n")].join("\r\n"));
+  async function openAll(list, mode) {
+    const go = list.filter(r => r.to.length); if (!go.length) return toast("None of these students have a parent email yet.");
+    if (mode === "web") {
+      let blocked = 0;
+      for (const r of go) { const m = email(r.s, r.pr); if (!window.open(draftUrl(r.to, m.subject, m.body, "web"), "_blank")) blocked++; }
+      if (blocked === go.length) return toast("Chrome blocked the pop-ups. Click the blocked-pop-up icon at the right end of the address bar, choose “Always allow”, then click Open all again.");
+      if (blocked) toast(`${go.length - blocked} opened; Chrome blocked ${blocked}. Allow pop-ups for this site (icon in the address bar) and try again.`);
+    } else {
+      const stamp = new Date().toISOString().slice(0, 10);
+      const files = go.map(r => ({ name: `${r.s.last} ${r.s.first} - EOC update.eml`.replace(/[\\/:*?"<>|]/g, ""), data: eml(r.to, email(r.s, r.pr)) }));
+      const a = document.createElement("a"); a.href = URL.createObjectURL(zip(files)); a.download = `Family updates ${stamp}.zip`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      allHelp(go.length);
+    }
+    go.forEach(r => opened.add(r.s.id));
+    try { await call("t_family_sent", { p_rows: go.map(r => ({ s: r.s.id, kind: r.pr.behind ? "behind" : "on_track" })) }); } catch (e) {}
+    fam = null; setTimeout(window.renderFamily, 300);
+  }
+  function allHelp(n) {
+    const ov = document.createElement("div"); ov.className = "overlay";
+    ov.innerHTML = `<div class="modal" style="max-width:560px"><h2><span>📥 ${n} drafts downloaded</span><button class="x" id="ax">×</button></h2>
+      <ol style="line-height:1.7;margin:4px 0 10px;padding-left:20px">
+        <li>Open your <b>Downloads</b> folder and double-click <b>Family updates ….zip</b>.</li>
+        <li>Click <b>Extract all</b> (top of the window), then <b>Extract</b>.</li>
+        <li>In the folder that opens, press <b>Ctrl+A</b> to select every file, then press <b>Enter</b>.</li>
+        <li>Outlook opens each email in its own window, already addressed. Read each one and click <b>Send</b>.</li></ol>
+      <p class="mutedtxt" style="margin:0">If a file opens in something other than Outlook: right-click it, choose <b>Open with → Outlook</b>, and check “Always use this app.”</p>
+      <div class="row" style="margin-top:12px"><button class="btn" id="aok">Got it</button></div></div>`;
+    document.body.appendChild(ov);
+    const close = () => ov.remove(); ov.querySelector("#ax").onclick = close; ov.querySelector("#aok").onclick = close;
+  }
+
   async function send(stu, pr, mode) {
     const to = (fam[stu.id] || {}).emails || []; if (!to.length) return toast(`No email saved for ${stu.first} yet.`);
     const m = email(stu, pr);
@@ -181,7 +234,9 @@
           <button class="tmchip ${who === "behind" ? "on" : ""}" data-who="behind">Only students who are behind <span>${rows.filter(r => r.pr.behind).length}</span></button></span>
         <span class="rlab" style="min-width:0;margin-left:10px">Outlook</span>
         <span class="chips"><button class="tmchip ${mode === "desktop" ? "on" : ""}" data-mode="desktop">Desktop app</button><button class="tmchip ${mode === "web" ? "on" : ""}" data-mode="web">On the web</button></span>
-        ${next ? `<button class="btn" id="fnext" style="margin-left:auto">✉️ Open next: ${esc(next.s.first)} ${esc(next.s.last)}</button>` : shown.length ? `<span class="good" style="margin-left:auto">✓ All opened this visit</span>` : ""}
+        <span style="margin-left:auto" class="row">
+          ${shown.some(r => r.to.length) ? `<button class="btn" id="fall" title="${mode === "web" ? "Opens every draft in its own tab" : "Downloads every draft at once; open them all in Outlook"}">📬 Open all ${shown.filter(r => r.to.length).length}</button>` : ""}
+          ${next ? `<button class="btn alt" id="fnext">✉️ Open next: ${esc(next.s.first)} ${esc(next.s.last)}</button>` : shown.length ? `<span class="good">✓ All opened this visit</span>` : ""}</span>
       </div>
       <div class="card scroll" style="padding:0"><table class="t">
         <tr><th>Student</th>${S.cls === "all" ? "<th>Class</th>" : ""}<th>Progress</th><th>Parent email(s)</th><th>Last update</th><th></th></tr>
@@ -201,6 +256,7 @@
     app.querySelectorAll("[data-pv]").forEach(b => b.onclick = () => { const r = find(b.dataset.pv); preview(r.s, r.pr, mode); });
     app.querySelectorAll("[data-op]").forEach(b => b.onclick = () => { const r = find(b.dataset.op); send(r.s, r.pr, mode); });
     const nb = document.getElementById("fnext"); if (nb) nb.onclick = () => send(next.s, next.pr, mode);
+    const ab = document.getElementById("fall"); if (ab) ab.onclick = () => openAll(shown, mode);
     app.querySelectorAll(".femail").forEach(i => i.onchange = async () => {
       const em = (i.value.match(EMAIL_RE) || []).map(e => e.toLowerCase());
       await call("t_family_save", { p_rows: [{ s: +i.dataset.fe, emails: em }] }, em.length ? "Email saved." : "Email removed.");
@@ -208,5 +264,5 @@
     });
   };
   window.leaveFamilyTab = () => { fam = null; };
-  window.EOCFamily = { parse, email, progressFor };     // for testing
+  window.EOCFamily = { parse, email, progressFor, zip, eml };     // for testing
 })();
