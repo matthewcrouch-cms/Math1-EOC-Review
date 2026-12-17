@@ -68,12 +68,13 @@ function tmLive(t) {
         <option value="mix" ${w.version === "mix" ? "selected" : ""}>Mixed A/B (random per question)</option></select></label>` : ""}
       <label class="mutedtxt">Minutes <input type="number" id="tmmin" min="1" max="300" value="${w.minutes || ""}" placeholder="${t.minutes}" style="width:70px"></label>
     </div><p class="mutedtxt" style="margin:8px 0 0">Students in ${esc(w.label)} see the test once it's open. When a student's test pauses, click <b>Unlock</b> below, or walk over and type the unlock code on their screen.${(t.versions || []).length > 1 ? ` <b>Version:</b> click the A/B button on a student's row before they start to give them a different version (B = scaffolded). Their pick overrides the class setting.` : ""}</p></div>`}
-    <div class="card" style="padding:0"><div class="row" style="justify-content:space-between;padding:12px 16px"><b id="tmcount">Loading…</b><span class="mutedtxt" id="tmupd"></span></div>
+    <div class="card" style="padding:0"><div class="row" style="justify-content:space-between;padding:12px 16px"><b id="tmcount">Loading…</b><span class="row" style="gap:10px"><span class="mutedtxt" id="tmupd"></span>${tmAlertsBtn(t)}</span></div>
       <div style="overflow:auto"><table class="t" id="tmtable"></table></div></div>`;
   app.querySelectorAll("[data-tsec]").forEach(b => b.onclick = () => { S.tmSec = b.dataset.tsec; renderTests(); });
   app.querySelectorAll("[data-w]").forEach(b => b.onclick = () => {
     if (b.dataset.w === "end_all" && !confirm(`End the test for ${w.label}? Everyone still working is submitted right now.`)) return;
     tmWin(t, S.tmSec, b.dataset.w); });
+  document.getElementById("tmalert").onclick = () => tmAlertsToggle(t);
   const mi = document.getElementById("tmmin"); if (mi) mi.onchange = () => tmWin(t, S.tmSec, "minutes", mi.value);
   const vs = document.getElementById("tmver"); if (vs) vs.onchange = () => tmWin(t, S.tmSec, "version", vs.value);
   const tbl = document.getElementById("tmtable");
@@ -106,7 +107,14 @@ async function tmPoll(t) {
   const order = { paused: 0, active: 1, not_started: 2, submitted: 3 };
   const rows = d.students.slice().sort((a, b) => order[a.status] - order[b.status] || a.last.localeCompare(b.last));
   const c = s => rows.filter(x => x.status === s).length;
-  document.getElementById("tmcount").innerHTML = `${c("submitted")} submitted · ${c("active")} working · ${c("paused") ? `<span style="color:#C62828">${c("paused")} paused</span> · ` : ""}${c("not_started")} not started`;
+  document.getElementById("tmcount").innerHTML = `${c("submitted")} submitted · ${c("active")} working · ${c("paused") ? `<span style="color:#C62828">${c("paused")} paused</span> · ` : ""}${c("not_started")} not started${c("paused") > 1 ? ` <button class="btn sm" id="tmunall" style="margin-left:8px">🔓 Unlock all ${c("paused")}</button>` : ""}`;
+  const ua = document.getElementById("tmunall");
+  if (ua) ua.onclick = async () => {
+    const ps = rows.filter(x => x.status === "paused");
+    if (!confirm(`Unlock all ${ps.length} paused students?\n\n${ps.map(x => x.first + " " + x.last).join(", ")}`)) return;
+    ua.disabled = true; ua.textContent = "Unlocking…";
+    for (const x of ps) { try { await rpc("tm_teacher_attempt", { p_token: S.tok, p_attempt: x.attempt, p_action: "unlock", p_value: null }); } catch (e) {} }
+    tmPoll(t); };
   document.getElementById("tmupd").textContent = "Live · updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
   tbl.innerHTML = `<thead><tr><th>Student</th>${S.tmSec === "all" ? "<th>Sec</th>" : ""}<th>Status</th>${multiV ? "<th title=\"Click A/B before a student starts to change their version\">Version</th>" : ""}<th>Progress</th><th>Time left</th><th>Flags</th><th></th></tr></thead><tbody>${rows.map(x => {
     const brk = (x.events || []).filter(e => e.kind === "break" || e.kind === "break_end").pop();
@@ -131,6 +139,54 @@ async function tmPoll(t) {
         ${x.status === "submitted" ? `<button class="btn alt sm" data-a="reopen" data-id="${x.attempt}">Reopen</button>` : ""}
         ${x.attempt ? `<button class="btn warn sm" data-a="reset" data-id="${x.attempt}" title="Erase this attempt">Reset</button>` : ""}
       </div></td></tr>`; }).join("") || `<tr><td colspan="8" class="mutedtxt" style="padding:16px">No students in this class.</td></tr>`}</tbody>`;
+}
+
+// ---- Lockout alerts: a laptop notification and a flashing tab title (no sound) when a student's test pauses.
+// Runs on a worker timer so it keeps checking while the dashboard is in the background (or on another dashboard tab).
+const TMW = { on: false, test: null, seen: new Set(), first: true, worker: null, title: null };
+function tmAlertsBtn(t) {
+  const on = TMW.on && TMW.test === t.id;
+  return `<button class="btn ${on ? "" : "alt"} sm" id="tmalert" title="${on ? "Click to turn off" : "Get a notification on this laptop when a student is locked out"}">${on ? "🔔 Lockout alerts on" : "🔕 Turn on lockout alerts"}</button>`;
+}
+async function tmAlertsToggle(t) {
+  if (TMW.on && TMW.test === t.id) { tmAlertsStop(); toast("Lockout alerts are off."); renderTests(); return; }
+  if ("Notification" in window && Notification.permission === "default") { try { await Notification.requestPermission(); } catch (e) {} }
+  Object.assign(TMW, { on: true, test: t.id, name: t.title, seen: new Set(), first: true, title: TMW.title || document.title });
+  if (!TMW.worker) {
+    const src = "let h; onmessage = e => { clearInterval(h); if (e.data) h = setInterval(() => postMessage(1), e.data); };";
+    TMW.worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+    TMW.worker.onmessage = tmWatch;
+  }
+  TMW.worker.postMessage(5000); tmWatch();
+  const ok = "Notification" in window && Notification.permission === "granted";
+  toast(ok ? "Lockout alerts are on. Keep this dashboard open; it can be in the background."
+           : "Lockout alerts are on: the tab title will show who is locked out. Pop-up notifications are blocked in this browser.", true);
+  renderTests();
+}
+function tmAlertsStop() { TMW.on = false; if (TMW.worker) TMW.worker.postMessage(0); if (TMW.title) document.title = TMW.title; }
+async function tmWatch() {
+  if (!TMW.on || !S.tok) return;
+  let d; try { d = await rpc("tm_teacher_live", { p_token: S.tok, p_test: TMW.test, p_class: null }); } catch (e) { return; }
+  const paused = d.students.filter(x => x.status === "paused"), key = x => x.attempt + "|" + x.paused_at;
+  const fresh = paused.filter(x => !TMW.seen.has(key(x)));
+  TMW.seen = new Set(paused.map(key));
+  if (fresh.length && !TMW.first) tmNotify(fresh, paused.length);
+  TMW.first = false;
+  document.title = paused.length ? `⏸ ${paused.length} locked out · ${TMW.title}` : TMW.title;
+  const tt = (S.tm || []).find(x => x.id === TMW.test);
+  if (fresh.length && tt && S.tab === "tmlive" && S.tmT === TMW.test && document.getElementById("tmtable")) tmPoll(tt);
+}
+function tmNotify(fresh, total) {
+  const why = { exit_fullscreen: "left full screen", hidden: "switched tabs", print: "tried to print" };
+  const reason = x => { const e = (x.events || []).filter(e => why[e.kind]).pop(); return e ? why[e.kind] : "paused"; };
+  const names = fresh.map(x => `${x.first} ${x.last}` + (fresh.length === 1 ? ` (${reason(x)})` : "")).join(", ");
+  const title = fresh.length === 1 ? `🔒 ${fresh[0].first} ${fresh[0].last} is locked out` : `🔒 ${fresh.length} students are locked out`;
+  const body = (fresh.length === 1 ? reason(fresh[0]).replace(/^./, c => c.toUpperCase()) : names) + (total > fresh.length ? ` · ${total} locked out in all` : "") + ` · ${TMW.name}`;
+  if ("Notification" in window && Notification.permission === "granted") {
+    try { const n = new Notification(title, { body, tag: "tm-lockout", renotify: true, icon: "img/wolf.png" });
+      n.onclick = () => { window.focus(); if (S.tab !== "tmlive") goTab("tmlive"); n.close(); }; } catch (e) {}
+  }
+  toast(title + (fresh.length > 1 ? ": " + names : ""));
 }
 
 // ---- Results: release, scores, and how each question went (key can be changed; grades update)
