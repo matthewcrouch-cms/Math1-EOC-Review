@@ -299,6 +299,8 @@
 <script src="js/common.js"></script>
 <script src="js/review-data.js"></script>
 <script src="js/progress.js"></script>
+<script src="js/standards.js"></script>
+<script src="js/standards-teacher.js"></script>
 <script src="js/released-data.js"></script>
 <script src="js/released.js"></script>
 <script>
@@ -373,7 +375,7 @@ function groups() {
   return [
     { k: "warm", l: "☀️ Warm-Ups", tabs: [["warmups", "Warm-Ups"]] },
     { k: "rv", l: "🎡 In-Class Review", tabs: [["review", "In-Class Review"]] },
-    { k: "hw", l: "📝 Homework", tabs: [["grades", "Gradebook"], ["progress", "Progress"], ["family", "Family updates"], ["insights", "Insights"], ["schedule", "Due dates"], ["key", "Answer key"], ["export", "Export to Canvas"]] },
+    { k: "hw", l: "📝 Homework", tabs: [["grades", "Gradebook"], ["progress", "Progress"], ["standards", "Standards"], ["family", "Family updates"], ["insights", "Insights"], ["schedule", "Due dates"], ["key", "Answer key"], ["export", "Export to Canvas"]] },
     ...(S.testsOn ? [{ k: "tests", l: "📋 Tests", tabs: [["tmlive", "Live"], ["tmresults", "Results"], ["tmgrade", "Grade free response"], ["tmquestions", "Questions"], ["tmsettings", "Settings"]] }] : []),
     { k: "setup", l: "⚙️ Setup", tabs: [["roster", "Classes & PINs"], ...(D().me.is_admin ? [["admin", "Admin"]] : [])] },
   ];
@@ -416,7 +418,7 @@ function render() {
   document.getElementById("mpw").onclick = () => { menu.hidden = true; goTab("account"); };
   document.getElementById("mlo").onclick = logout;
   document.body.classList.toggle("rvpresent", S.tab === "review");
-  ({ warmups: renderWarmups, review: renderReviewTab, grades: renderGrades, progress: renderProgress, family: renderFamily, insights: renderInsights, roster: renderRoster, schedule: renderSchedule, export: renderExport,
+  ({ warmups: renderWarmups, review: renderReviewTab, grades: renderGrades, progress: renderProgress, standards: renderStandards, family: renderFamily, insights: renderInsights, roster: renderRoster, schedule: renderSchedule, export: renderExport,
      key: renderKey, admin: renderAdmin, account: renderAccount, tmlive: renderTests, tmresults: renderTests, tmgrade: renderTests, tmquestions: renderTests, tmsettings: renderTests })[S.tab]();
 }
 document.addEventListener("click", e => { const m = document.getElementById("acctmenu"); if (m && !m.hidden && !e.target.closest(".hright")) m.hidden = true; });
