@@ -262,6 +262,7 @@ function frqEval(n, A) {
       else for (const m of t.matchAll(/-?\d*\.?\d+/g)) { if (inR(+m[0], n.numin)) { ok = true; ev.push({ f, s: m.index, e: m.index + m[0].length }); break; } } }
     return { ok, sure: !!(n.re && n.sure), ev };
   }
+  if (n.paper || !(n.all || n.any)) return { ok: true, sure: false, ev: [] };   // work is on the paper copy (hybrid tests): always yours to confirm
   const rs = (n.all || n.any).map(c => frqEval(c, A)), ev = rs.filter(r => r.ok).flatMap(r => r.ev);
   if (n.all) {
     if (rs.some(r => !r.ok && r.sure)) return NO;                         // a required piece is definitely wrong
@@ -273,7 +274,11 @@ function frqEval(n, A) {
 }
 function frqSuggest(q, A) {
   A = A || {};
-  const els = ((q.answer || {}).elements || []).map(e => { const r = frqEval(e.check || {}, A); return Object.assign({}, e, r, { st: r.ok ? (r.sure ? "auto" : "found") : (r.sure ? "miss" : "nf") }); });
+  const els = ((q.answer || {}).elements || []).map(e => {
+    const paper = JSON.stringify(e.check || {}).includes('"paper":true');
+    let r = frqEval(e.check || {}, A);
+    if (e.check && e.check.paper) r = { ok: false, sure: false, ev: [] };   // reasoning that lives only on paper: no suggested credit
+    return Object.assign({}, e, r, { st: r.ok ? (r.sure ? "auto" : paper ? "pfound" : "found") : (r.sure ? "miss" : paper ? "paper" : "nf") }); });
   return { els, pts: els.reduce((p, e) => p + (e.ok ? +e.pts : 0), 0), allSure: els.every(e => e.sure), blank: !Object.keys(A).length };
 }
 // Score every answer the checker is sure about (check boxes, number boxes, solutions, typed expressions, blanks).
@@ -352,7 +357,7 @@ function tmGradeDraw(t) {
       return "";
     }).join("");
   };
-  const why = { auto: "✓ auto-checked", found: "✓? found it — glance at the highlight", miss: "✗ answer box doesn't match", nf: "? didn't find it — read the work" };
+  const why = { auto: "✓ auto-checked", found: "✓? found it — glance at the highlight", miss: "✗ answer box doesn't match", nf: "? didn't find it — read the work", paper: "📄 check the paper copy", pfound: "✓? answer is right — confirm the work on the paper copy" };
   const card = a => {
     const q = qOf(a), sg = sug.get(a.id), g = a.grades[q.id];
     const on = e => g ? +(g.elements || {})[e.id] > 0 : e.ok;
