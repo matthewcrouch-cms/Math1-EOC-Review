@@ -847,7 +847,7 @@ async function renderKey() {
 // ---------------- ADMIN ----------------
 async function renderAdmin() {
   app.innerHTML = `<div class="center">Loading…</div>`;
-  const teachers = await call("a_teachers", {}), sc = D().scoring;
+  const [teachers, tm] = await Promise.all([call("a_teachers", {}), call("a_tests", {}).catch(() => null)]), sc = D().scoring;
   app.innerHTML = `<h1>Admin</h1><p class="sub">Department-wide settings. Only you see this tab.</p>
     <div class="card"><h2>Teachers</h2>
       <table class="t"><tr><th>Name</th><th>Email</th><th class="c">Classes</th><th class="c">Students</th><th>Status</th><th></th></tr>
@@ -859,6 +859,7 @@ async function renderAdmin() {
       <div class="row"><input type="text" id="tn" placeholder="Name (students see this)"><input type="email" id="te" placeholder="School email"><input type="text" id="tp" placeholder="Starting password (8+ characters)">
         <button class="btn" id="tadd">Add teacher</button></div>
       <p class="mutedtxt">Send them the teacher link and their starting password; they can change it under their name in the menu.</p></div>
+    ${tm ? adminTestsCard(tm) : ""}
     <div class="card"><h2>Scoring rules ${sc.draft ? `<span class="tag">draft</span>` : ""}</h2>
       <p class="mutedtxt" style="margin-top:-6px">Changes apply right away to every teacher's gradebook, including work already finished.</p>
       <div class="grid2">
@@ -876,6 +877,22 @@ async function renderAdmin() {
       <div class="row"><input type="date" id="nd"><input type="text" id="nn" placeholder="Note (optional)"><button class="btn alt" id="nadd">Add day</button></div></div>`;
   app.querySelectorAll("[data-pw]").forEach(b => b.onclick = async () => { const p = prompt("New password for this teacher (8+ characters):"); if (p) await call("a_teacher", { p_action: "reset_password", p_teacher: +b.dataset.pw, p_name: null, p_email: null, p_password: p }, "Password reset."); });
   app.querySelectorAll("[data-ta]").forEach(b => b.onclick = async () => { await call("a_teacher", { p_action: b.dataset.ta, p_teacher: +b.dataset.id, p_name: null, p_email: null, p_password: null }); renderAdmin(); });
+  app.querySelectorAll("[data-tmon]").forEach(c => c.onchange = async () => {
+    try { await call("a_tests_set", { p_teacher: +c.dataset.tmon, p_on: c.checked }, c.checked ? "Test mode is on for this teacher." : "Test mode is off for this teacher. Their tests and results are kept."); }
+    catch (e) { c.checked = !c.checked; }
+    renderAdmin();
+  });
+  app.querySelectorAll("[data-tmcopy]").forEach(b => b.onclick = async () => {
+    const tid = +b.dataset.tmcopy, sel = app.querySelector(`[data-tmsel="${tid}"]`), test = sel && sel.value;
+    if (!test) return;
+    const who = tm.teachers.find(t => t.id === tid), src = tm.mine.find(t => t.id === test), has = (who.tests || []).find(t => t.id === test + "-t" + tid);
+    if (has && !confirm(`${who.name} already has "${src.title}". Give it again to update her copy's questions to match yours?` +
+        (has.taken ? `\n\n${has.taken} student${has.taken === 1 ? " has" : "s have"} already started it, so changed answer keys would change their scores.` : "") +
+        `\n\nQuestions she edited herself are kept.`)) return;
+    const r = await call("a_tests_copy", { p_test: test, p_teacher: tid });
+    toast(r.refreshed ? `Updated ${who.name}'s copy (${r.questions} questions).` : `${who.name} now has her own copy of "${src.title}" (${r.questions} questions). Test mode is on for her.`);
+    renderAdmin();
+  });
   document.getElementById("tadd").onclick = async () => {
     await call("a_teacher", { p_action: "add", p_teacher: null, p_name: document.getElementById("tn").value, p_email: document.getElementById("te").value, p_password: document.getElementById("tp").value }, "Teacher added.");
     renderAdmin();
@@ -892,6 +909,21 @@ async function renderAdmin() {
     await call("a_no_school", { p_day: d, p_note: document.getElementById("nn").value, p_remove: false }); await refresh(); S.tab = "admin"; renderAdmin(); };
   app.querySelectorAll("[data-rm]").forEach(a => a.onclick = async e => { e.preventDefault();
     await call("a_no_school", { p_day: a.dataset.rm, p_note: null, p_remove: true }); await refresh(); renderAdmin(); });
+}
+
+function adminTestsCard(tm) {
+  const mine = tm.mine || [];
+  return `<div class="card"><h2>Test mode</h2>
+    <p class="mutedtxt" style="margin-top:-6px">Turn Test mode on teacher by teacher. A teacher with it on sees a 📝 Tests section on her dashboard.
+      To give her a test, pick one of yours and click <b>Give a copy</b>: she gets her own copy (questions and answer key only) with her own
+      Live view, results and grading. Her students and grades stay separate from yours. Turning Test mode off hides the Tests section but keeps her tests and results.</p>
+    <table class="t"><tr><th>Teacher</th><th>Test mode</th><th>Her tests</th><th>Give her a copy of one of your tests</th></tr>
+    ${tm.teachers.map(t => `<tr><td><b>${esc(t.name)}</b>${t.is_admin ? ` <span class="tag ext">admin</span>` : ""}<div class="mutedtxt" style="font-size:.8rem">${esc(t.email)}</div></td>
+      <td>${t.id === D().me.id ? `<span class="mutedtxt">On (you)</span>`
+          : `<label class="switch"><input type="checkbox" data-tmon="${t.id}" ${t.on ? "checked" : ""}> ${t.on ? "On" : "Off"}</label>`}</td>
+      <td>${(t.tests || []).length ? t.tests.map(x => `<div style="font-size:.88rem">${esc(x.title)}${x.taken ? ` <span class="mutedtxt">· ${x.taken} started</span>` : ""}</div>`).join("") : `<span class="mutedtxt">None</span>`}</td>
+      <td>${t.id === D().me.id ? "" : mine.length ? `<div class="row" style="flex-wrap:nowrap"><select data-tmsel="${t.id}">${mine.map(x => `<option value="${esc(x.id)}">${esc(x.title)}</option>`).join("")}</select>
+          <button class="btn alt sm" data-tmcopy="${t.id}">Give a copy</button></div>` : `<span class="mutedtxt">You have no tests yet.</span>`}</td></tr>`).join("")}</table></div>`;
 }
 
 // ---------------- ACCOUNT ----------------
