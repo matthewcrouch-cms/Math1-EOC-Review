@@ -28,24 +28,103 @@
     return { nights, sum, weak, behind: sum.missing.length };
   }
 
-  // ---- the email ----
-  function email(stu, pr) {
-    const me = D().me.name || "Your Math 1 teacher", f = stu.first, s = pr.sum, list = [];
-    const done = s.done, due = s.dueSoFar;
-    const subject = `Math 1 EOC Review: ${f}'s homework update`;
-    list.push("Hello,", "");
-    list.push(`This is a quick update on ${f}'s EOC Review homework in Honors Math 1. Each night is a short set of EOC-style questions on our review site, and each one counts as a Prepare grade.`, "");
-    if (!pr.behind) {
-      list.push(`Good news: ${f} is on track, with every night due so far completed (${done} of ${due})${s.avg != null ? ` and an average of ${s.avg}` : ""}. Please keep encouraging that steady effort.`);
-    } else {
-      list.push(`So far, ${f} has completed ${done} of the ${due} nights that are due${s.avg != null ? ` (current average: ${s.avg})` : ""}. ${pr.behind === 1 ? "This night is" : "These nights are"} still missing:`);
-      for (const n of s.missing) list.push(`- ${n.title} (was due ${day(n.due)}): ${n.status === "closed" ? "closed, can no longer be made up" : n.started ? `${Math.round(n.raw)} of 70 points so far` : "not started"}`);
-      if (s.makeup.length) list.push("", `Missing nights can still be completed for credit until ${day(s.makeup[0].closes)} (a small late deduction applies). The "Still to do" list at the top of ${f}'s Homework tab links straight to each one.`);
-    }
-    if (pr.weak.length) list.push("", `Topics worth reviewing: ${pr.weak.map(t => EOC.topicName(t.topic)).join(" and ")}. The review site has a short lesson for each topic.`);
-    list.push("", `The Math 1 EOC is tentatively scheduled for Thursday, January 14 (${s.days} days away). The review site is here: ${SITE}`);
-    list.push("", "Thank you for your support. Please reach out with any questions.", "", me);
-    return { subject, body: list.join("\n"), kind: pr.behind ? "behind" : "on_track" };
+  // ---- the email: built from a template the teacher can edit (saved in this browser only) ----
+  // Blanks in {braces} fill in for each student. {status} becomes the on-track or behind paragraph; {topics} the topics line.
+  const TPL_DEFAULT = {
+    subject: "Math 1 EOC Review: {first}'s homework update",
+    body: "Hello,\n\nThis is a quick update on {first}'s EOC Review homework in Honors Math 1. Each night is a short set of EOC-style questions on our review site, and each one counts as a Prepare grade.\n\n{status}\n\n{topics}\n\nThe Math 1 EOC is tentatively scheduled for Thursday, January 14 ({EOC days} days away). The review site is here: {site}\n\nThank you for your support. Please reach out with any questions.\n\n{teacher}",
+    ontrack: "Good news: {first} is on track, with every night due so far completed ({done} of {due}) and an average of {average}. Please keep encouraging that steady effort.",
+    behind: "So far, {first} has completed {done} of the {due} nights that are due (current average: {average}). Still missing:\n{missing nights}\n\n{make-up}",
+    makeup: "Missing nights can still be completed for credit until {make-up date} (a small late deduction applies). The \"Still to do\" list at the top of {first}'s Homework tab links straight to each one.",
+    topics: "Topics worth reviewing: {weak topics}. The review site has a short lesson for each topic.",
+  };
+  const TPL_FIELDS = [
+    ["subject", "Subject", 1, "Every email"],
+    ["body", "Email", 12, "Every email. {status} and {topics} become the parts below."],
+    ["ontrack", "{status} when the student is on track", 3, ""],
+    ["behind", "{status} when the student is behind", 4, "{missing nights} lists each missing night. {make-up} becomes the next part, or nothing if no night can still be made up."],
+    ["makeup", "{make-up}", 3, ""],
+    ["topics", "{topics}", 2, "Left out when the student has no weak topics (under 80% right on the first try, 3 or more tried)."],
+  ];
+  const BLANKS = ["first", "last", "done", "due", "average", "missing nights", "make-up date", "weak topics", "EOC days", "site", "teacher"];
+  const TPL_KEY = () => "eoc_family_tpl_v1:" + ((D().me || {}).id || "");
+  function getTpl() {
+    try { const t = JSON.parse(localStorage.getItem(TPL_KEY()) || "null"); if (t && typeof t === "object") return Object.assign({}, TPL_DEFAULT, t); } catch (e) {}
+    return Object.assign({}, TPL_DEFAULT);
+  }
+  const tplEdited = () => { try { return !!localStorage.getItem(TPL_KEY()); } catch (e) { return false; } };
+  function blanksFor(stu, pr) {
+    const s = pr.sum;
+    return {
+      "first": stu.first, "last": stu.last, "done": String(s.done), "due": String(s.dueSoFar),
+      "average": s.avg != null ? String(s.avg) : "not available yet",
+      "missing nights": s.missing.map(n => `- ${n.title} (was due ${day(n.due)}): ${n.status === "closed" ? "closed, can no longer be made up" : n.started ? `${Math.round(n.raw)} of 70 points so far` : "not started"}`).join("\n"),
+      "make-up date": s.makeup.length ? day(s.makeup[0].closes) : "",
+      "weak topics": pr.weak.map(t => EOC.topicName(t.topic)).join(" and "),
+      "EOC days": String(s.days), "site": SITE, "teacher": D().me.name || "Your Math 1 teacher",
+    };
+  }
+  const fill = (text, v) => String(text || "").replace(/\{([^{}]+)\}/g, (m, k) => k in v ? v[k] : m);
+  const tidy = t => t.split("\n").map(l => l.replace(/\s+$/, "")).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  function email(stu, pr, tpl) {
+    tpl = tpl || getTpl();
+    const v = blanksFor(stu, pr);
+    v["make-up"] = pr.behind && pr.sum.makeup.length ? fill(tpl.makeup, v) : "";
+    v["status"] = fill(pr.behind ? tpl.behind : tpl.ontrack, v);
+    v["topics"] = pr.weak.length ? fill(tpl.topics, v) : "";
+    return { subject: tidy(fill(tpl.subject, v)).replace(/\n+/g, " "), body: tidy(fill(tpl.body, v)), kind: pr.behind ? "behind" : "on_track" };
+  }
+
+  // ---- template editor ----
+  function editTemplate(rows) {
+    const t = getTpl(), known = new Set([...BLANKS, "status", "topics", "make-up"]);
+    const sample = rows.slice().sort((a, b) => b.pr.behind - a.pr.behind);
+    const ov = document.createElement("div"); ov.className = "overlay";
+    ov.innerHTML = `<div class="modal" style="max-width:1100px;width:96vw">
+      <h2><span>✏️ Edit the family update email</span><button class="x" id="tx">×</button></h2>
+      <p class="mutedtxt" style="margin:-4px 0 10px">Change any wording. Blanks in <b>{braces}</b> fill in for each student; click a blank to add it where your cursor is.
+        Your template is saved <b>on this computer only</b> (in this browser).</p>
+      <div class="row" style="gap:6px;margin-bottom:10px">${BLANKS.concat(["status", "topics", "make-up"]).map(b => `<button class="tmchip" data-blank="${esc(b)}">{${esc(b)}}</button>`).join("")}</div>
+      <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px">
+        <div>${TPL_FIELDS.map(([k, label, rows_, help]) => `<label style="display:block;margin-bottom:10px"><b style="font-size:.9rem">${esc(label)}</b>${help ? `<span class="mutedtxt" style="font-size:.8rem;display:block">${esc(help)}</span>` : ""}
+            ${rows_ === 1 ? `<input data-tk="${k}" value="${esc(t[k])}" style="width:100%">` : `<textarea data-tk="${k}" rows="${rows_}" style="width:100%;font:inherit;font-size:.92rem">${esc(t[k])}</textarea>`}</label>`).join("")}
+          <div id="twarn" class="bad" style="font-size:.88rem"></div></div>
+        <div><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>Preview</b>
+            ${sample.length ? `<select id="tstu">${sample.map(r => `<option value="${r.s.id}">${esc(r.s.first)} ${esc(r.s.last)} · ${r.pr.behind ? r.pr.behind + " behind" : "on track"}</option>`).join("")}</select>` : ""}</div>
+          <p class="mutedtxt" style="margin:0 0 6px" id="tsubj"></p><pre class="fmail" id="tprev" style="max-height:58vh;overflow:auto"></pre></div>
+      </div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="tsave">Save template</button><button class="btn alt" id="tcancel">Cancel</button>
+        <button class="btn alt" id="treset" style="margin-left:auto" title="Go back to the original wording">↺ Reset to the original</button></div></div>`;
+    document.body.appendChild(ov);
+    const $ = q => ov.querySelector(q), fields = [...ov.querySelectorAll("[data-tk]")];
+    let last = fields[1];
+    const cur = () => Object.fromEntries(fields.map(f => [f.dataset.tk, f.value]));
+    const draw = () => {
+      const tp = cur(), unknown = new Set();
+      for (const f of fields) for (const m of f.value.matchAll(/\{([^{}]+)\}/g)) if (!known.has(m[1])) unknown.add(m[1]);
+      $("#twarn").textContent = unknown.size ? `Not a blank this page knows, so it will show as typed: ${[...unknown].map(u => "{" + u + "}").join(", ")}` : "";
+      const r = sample.find(x => x.s.id === +($("#tstu") || {}).value) || sample[0];
+      if (!r) { $("#tprev").textContent = "Add students to see a preview."; return; }
+      const m = email(r.s, r.pr, tp);
+      $("#tsubj").innerHTML = `<b>Subject:</b> ${esc(m.subject)}`; $("#tprev").textContent = m.body;
+    };
+    fields.forEach(f => { f.oninput = draw; f.onfocus = () => { last = f; }; });
+    ov.querySelectorAll("[data-blank]").forEach(b => b.onclick = () => {
+      const f = last, ins = "{" + b.dataset.blank + "}", a = f.selectionStart ?? f.value.length, z = f.selectionEnd ?? a;
+      f.value = f.value.slice(0, a) + ins + f.value.slice(z); f.focus(); f.selectionStart = f.selectionEnd = a + ins.length; draw();
+    });
+    if ($("#tstu")) $("#tstu").onchange = draw;
+    const close = () => ov.remove();
+    $("#tx").onclick = close; $("#tcancel").onclick = close;
+    $("#treset").onclick = () => { if (!confirm("Go back to the original email wording? Your changes will be lost.")) return;
+      fields.forEach(f => { f.value = TPL_DEFAULT[f.dataset.tk]; }); draw(); };
+    $("#tsave").onclick = () => {
+      const tp = cur(), same = Object.keys(TPL_DEFAULT).every(k => tp[k] === TPL_DEFAULT[k]);
+      try { if (same) localStorage.removeItem(TPL_KEY()); else localStorage.setItem(TPL_KEY(), JSON.stringify(tp)); }
+      catch (e) { toast("This browser won't save the template (private window?)."); return; }
+      close(); toast(same ? "Using the original email wording." : "Template saved on this computer.", true); window.renderFamily();
+    };
+    draw();
   }
 
   function draftUrl(to, subject, body, mode) {
@@ -226,7 +305,7 @@
     app.innerHTML = `
       <div class="row" style="justify-content:space-between"><div><h1>Family updates</h1>
         <p class="sub">A personal progress email for each family, written from the same numbers as the Progress page. Click <b>Open in Outlook</b> and the email opens as a draft from your account: read it, then click Send. Nothing is sent from this site.</p></div>
-        <div class="row">${classPicker()}<button class="btn alt" id="fimp">📋 Paste parent emails</button></div></div>
+        <div class="row">${classPicker()}<button class="btn alt" id="ftpl" title="Change the wording of the email">✏️ Edit email${tplEdited() ? " <span class='tag'>edited</span>" : ""}</button><button class="btn alt" id="fimp">📋 Paste parent emails</button></div></div>
       ${noEmail ? `<div class="card" style="background:#FFF8E6;border-color:#F3D27A;padding:12px 16px">⚠️ <b>${noEmail} student${noEmail === 1 ? " has" : "s have"} no parent email yet.</b> Use <b>📋 Paste parent emails</b>, or type one in their row below.</div>` : ""}
       <div class="row" style="gap:14px;margin:6px 0 12px;align-items:center">
         <span class="rlab" style="min-width:0">Send to</span>
@@ -250,6 +329,7 @@
       <p class="mutedtxt" style="font-size:.85rem">"Last update" is when you last opened that family's draft from here. Emails are saved for you only; type in a row and click away to save. Tip: send a test to yourself first from any Preview.</p>`;
     wireClassPicker(window.renderFamily);
     document.getElementById("fimp").onclick = () => importBox(roster);
+    document.getElementById("ftpl").onclick = () => editTemplate(rows);
     app.querySelectorAll("[data-who]").forEach(b => b.onclick = () => { setPref("eoc_fwho", b.dataset.who); window.renderFamily(); });
     app.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { setPref("eoc_fmode", b.dataset.mode); window.renderFamily(); });
     const find = id => rows.find(r => r.s.id === +id);
@@ -264,5 +344,5 @@
     });
   };
   window.leaveFamilyTab = () => { fam = null; };
-  window.EOCFamily = { parse, email, progressFor, zip, eml };     // for testing
+  window.EOCFamily = { parse, email, progressFor, zip, eml, getTpl, TPL_DEFAULT };     // for testing
 })();
