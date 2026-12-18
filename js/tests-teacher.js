@@ -354,8 +354,31 @@ function frqEval(n, A) {
   if (rs.every(r => !r.ok && r.sure)) return NO;
   return { ok: rs.some(r => r.ok), sure: false, ev };
 }
+// A student's answer to one free-response part, normalized so "the same answer" matches across students:
+// spacing, capital letters, − vs -, ² vs ^2, and the order of solutions or checked boxes don't matter. Work lines are ignored.
+function frqFp(q, A) {
+  A = A || {};
+  const norm = v => String(v ?? "").toLowerCase().replace(/[−–]/g, "-").replace(/²/g, "^2").replace(/[×·]/g, "*").replace(/\s+/g, "");
+  const out = {};
+  for (const f of ((q.spec || {}).fields || [])) {
+    if (f.type === "lines") continue;
+    if (f.type === "table") { for (const id of f.ids || []) out[id] = norm(A[id]); continue; }
+    let v = A[f.id];
+    if (f.type === "nums") v = String(v || "").split(",").map(norm).filter(Boolean).sort().join(",");
+    else if (f.type === "checks") v = String(v || "").split(", ").map(norm).filter(Boolean).sort().join("|");
+    else v = norm(v);
+    out[f.id] = v;
+  }
+  return Object.values(out).some(Boolean) ? JSON.stringify(out) : "";
+}
+function frqRule(q, A) { const fp = (q.rules || []).length ? frqFp(q, A) : ""; return fp ? q.rules.find(r => r.fp === fp) || null : null; }
 function frqSuggest(q, A) {
   A = A || {};
+  const rule = frqRule(q, A);
+  if (rule) {   // the teacher's "same score for everyone with this answer" decision wins
+    const els = ((q.answer || {}).elements || []).map(e => Object.assign({}, e, { ok: +(rule.el || {})[e.id] > 0, sure: true, ev: [], st: "rule" }));
+    return { els, pts: +rule.pts, allSure: true, blank: false, rule };
+  }
   const els = ((q.answer || {}).elements || []).map(e => {
     const paper = JSON.stringify(e.check || {}).includes('"paper":true');
     let r = frqEval(e.check || {}, A);
@@ -365,7 +388,13 @@ function frqSuggest(q, A) {
 }
 // Score every answer the checker is sure about (check boxes, number boxes, solutions, typed expressions, blanks).
 // Runs whenever Results or Grade opens. Grades you gave yourself are never changed; automatic ones follow key edits.
+async function tmRulesOn(t, d) {
+  let rs = null; try { rs = await rpc("tm_teacher_rules", { p_token: S.tok, p_test: t.id }); } catch (e) {}   // null until that update is run
+  d.rulesOn = Array.isArray(rs); d.questions.forEach(q => { q.rules = d.rulesOn ? rs.filter(r => r.q === q.id) : []; });
+  return d;
+}
 async function tmAutoGrade(t, d) {
+  d = await tmRulesOn(t, d);
   const frqs = d.questions.filter(q => q.kind === "frq" && !q.removed), rows = [], dels = [];
   for (const a of d.attempts) {
     if (a.status !== "submitted") continue;
@@ -381,7 +410,7 @@ async function tmAutoGrade(t, d) {
   }
   if (!rows.length && !dels.length) return d;
   await rpc("tm_teacher_autograde", { p_token: S.tok, p_test: t.id, p_save: JSON.stringify(rows), p_clear: JSON.stringify(dels) });
-  return tmNormR(await rpc("tm_teacher_results", { p_token: S.tok, p_test: t.id }));
+  return tmRulesOn(t, tmNormR(await rpc("tm_teacher_results", { p_token: S.tok, p_test: t.id })));
 }
 async function tmGrade(t) {
   const body = document.getElementById("tmbody"); body.innerHTML = `<div class="card mutedtxt">Loading…</div>`;
@@ -409,6 +438,9 @@ function tmGradeDraw(t) {
   const G = a => a.grades[qOf(a).id];
   if (S.tmGf === "todo") list = list.filter(a => !G(a));
   const sug = new Map(all.map(a => [a.id, frqSuggest(qOf(a), a.answers[qOf(a).id])]));
+  const fpOf = new Map(all.map(a => [a.id, frqFp(qOf(a), a.answers[qOf(a).id])])), groups = new Map();
+  for (const a of all) { const k = qOf(a).id + "|" + fpOf.get(a.id); if (fpOf.get(a.id)) (groups.get(k) || groups.set(k, []).get(k)).push(a); }
+  const sameAs = a => fpOf.get(a.id) ? (groups.get(qOf(a).id + "|" + fpOf.get(a.id)) || []).filter(x => x.id !== a.id) : [];
   const easy = all.filter(a => !G(a) && sug.get(a.id).allSure);
   const ungr = all.filter(a => !G(a));
   const resp = (a, sg) => {
@@ -439,7 +471,7 @@ function tmGradeDraw(t) {
       return "";
     }).join("");
   };
-  const why = { auto: "✓ auto-checked", found: "✓? found it — glance at the highlight", miss: "✗ answer box doesn't match", nf: "? didn't find it — read the work", paper: "📄 check the paper copy", pfound: "✓? answer is right — confirm the work on the paper copy" };
+  const why = { auto: "✓ auto-checked", found: "✓? found it — glance at the highlight", miss: "✗ answer box doesn't match", nf: "? didn't find it — read the work", paper: "📄 check the paper copy", pfound: "✓? answer is right — confirm the work on the paper copy", rule: "👥 same score as everyone with this answer" };
   const card = a => {
     const q = qOf(a), sg = sug.get(a.id), g = a.grades[q.id];
     const on = e => g ? +(g.elements || {})[e.id] > 0 : e.ok;
@@ -452,7 +484,9 @@ function tmGradeDraw(t) {
             <span><b>${fmtN(e.pts)}</b> · ${esc(e.label)}${sg.blank ? "" : `<span class="why ${e.st}">${why[e.st]}</span>`}</span></label>`).join("")}
           <div class="gfoot"><input class="gp" type="number" min="0" max="${q.points}" step="0.5" value="${fmtN(pts)}" aria-label="Points"> / ${fmtN(q.points)}
             <input class="gc" type="text" maxlength="300" placeholder="Comment (optional)" value="${esc(g ? g.comment || "" : "")}">
-            <button class="btn sm" data-ok>${g ? "Update" : "Confirm"}</button>${g ? `<button class="btn alt sm" data-clear title="Mark as not graded">Undo</button>` : ""}</div></div></div></div>`;
+            <button class="btn sm" data-ok>${g ? "Update" : "Confirm"}</button>${g ? `<button class="btn alt sm" data-clear title="Mark as not graded">Undo</button>` : ""}</div>
+          ${!S.tmGd.rulesOn || sg.blank ? "" : sg.rule ? `<div class="gsame">👥 Everyone with this answer gets <b>${fmtN(sg.rule.pts)}/${fmtN(q.points)}</b> (${sameAs(a).length + 1} student${sameAs(a).length ? "s" : ""})${g && !g.auto && +g.points !== +sg.rule.pts ? `, but you gave this student ${fmtN(g.points)} yourself, so theirs stays` : ""}. <button class="linkbtn2" data-unrule>Stop</button></div>`
+            : sameAs(a).length ? `<div class="gsame"><button class="btn alt sm" data-same title="Give this score to every student who typed the same answer, now and later">👥 Same score for ${sameAs(a).length} other${sameAs(a).length === 1 ? "" : "s"} with this answer</button></div>` : ""}</div></div></div>`;
   };
   const graded = all.filter(a => G(a)).length;
   body.innerHTML = `
@@ -505,6 +539,28 @@ function tmGradeDraw(t) {
       const y = window.scrollY;
       try { await save(a, elsNow(), pts, c.querySelector(".gc").value.trim()); } catch (e) { return tmAlert(e.message); }
       tmGradeDraw(t); window.scrollTo(0, y);
+    };
+    const sb = c.querySelector("[data-same]");
+    if (sb) sb.onclick = async () => {
+      const pts = +gp.value; if (isNaN(pts) || pts < 0 || pts > q.points) return tmAlert(`Points must be between 0 and ${fmtN(q.points)}.`);
+      const qa = qOf(a), others = sameAs(a), hand = others.filter(x => G(x) && !G(x).auto), el = elsNow();
+      if (!confirm(`Give everyone who typed this answer ${fmtN(pts)}/${fmtN(qa.points)} on ${q.label}?\n\nThat's ${others.length} other student${others.length === 1 ? "" : "s"} now, and anyone who submits this answer later is scored the same way automatically. (Spacing, capital letters and the order of solutions don't matter.)`)) return;
+      const alsoHand = hand.length ? confirm(`${hand.length} of them you already graded yourself (${hand.map(x => S.tmBlind ? "#" + num.get(x.id) : x.first + " " + x.last).join(", ")}).\n\nOK = change their scores to ${fmtN(pts)} too\nCancel = keep the grades you gave them`) : false;
+      const y = window.scrollY; sb.disabled = true; sb.textContent = "Saving…";
+      try {
+        await rpc("tm_teacher_rule", { p_token: S.tok, p_q: qa.id, p_fp: fpOf.get(a.id), p_el: JSON.stringify(el), p_pts: pts });
+        await save(a, el, pts, c.querySelector(".gc").value.trim());
+        if (alsoHand) for (const x of hand) await save(x, el, pts, (G(x) || {}).comment || "");
+      } catch (e) { tmAlert(e.message); }
+      await tmGrade(t); window.scrollTo(0, y);
+      toast(`Everyone with this answer now has ${fmtN(pts)}/${fmtN(qa.points)}.`, true);
+    };
+    const ur = c.querySelector("[data-unrule]");
+    if (ur) ur.onclick = async () => {
+      if (!confirm("Stop giving everyone with this answer the same score? Students scored by it go back to the usual automatic check (or to your list to grade). Grades you gave by hand stay.")) return;
+      const y = window.scrollY;
+      try { await rpc("tm_teacher_rule", { p_token: S.tok, p_q: qOf(a).id, p_fp: fpOf.get(a.id), p_el: null, p_pts: null }); } catch (e) { return tmAlert(e.message); }
+      await tmGrade(t); window.scrollTo(0, y);
     };
     const un = c.querySelector("[data-clear]"); if (un) un.onclick = async () => { const y = window.scrollY;
       try { await save(a, null, null, null); } catch (e) { return tmAlert(e.message); } tmGradeDraw(t); window.scrollTo(0, y); };
