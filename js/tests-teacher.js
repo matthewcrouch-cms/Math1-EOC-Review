@@ -67,7 +67,7 @@ function tmLive(t) {
         ${t.versions.map(v => `<option value="${esc(v)}" ${w.version === v ? "selected" : ""}>Version ${esc(v)} for everyone</option>`).join("")}
         <option value="mix" ${w.version === "mix" ? "selected" : ""}>Mixed A/B (random per question)</option></select></label>` : ""}
       <label class="mutedtxt">Minutes <input type="number" id="tmmin" min="1" max="300" value="${w.minutes || ""}" placeholder="${t.minutes}" style="width:70px"></label>
-    </div><p class="mutedtxt" style="margin:8px 0 0">Students in ${esc(w.label)} see the test once it's open. When a student's test pauses, click <b>Unlock</b> below, or walk over and type the unlock code on their screen.${(t.versions || []).length > 1 ? ` <b>Version:</b> click the A/B button on a student's row before they start to give them a different version (B = scaffolded). Their pick overrides the class setting.` : ""}</p></div>`}
+    </div><p class="mutedtxt" style="margin:8px 0 0">Students in ${esc(w.label)} see the test once it's open. When a student's test pauses, click <b>Unlock</b> below, or walk over and type the unlock code on their screen. Testing someone in another room? Click <b>🏫 own code</b> next to their name: they get a code of their own, and ↻ won't change it.${(t.versions || []).length > 1 ? ` <b>Version:</b> click the A/B button on a student's row before they start to give them a different version (B = scaffolded). Their pick overrides the class setting.` : ""}</p></div>`}
     <div class="card" style="padding:0"><div class="row" style="justify-content:space-between;padding:12px 16px"><b id="tmcount">Loading…</b><span class="row" style="gap:10px"><span class="mutedtxt" id="tmupd"></span>${tmAlertsBtn(t)}</span></div>
       <div style="overflow:auto"><table class="t" id="tmtable"></table></div></div>`;
   app.querySelectorAll("[data-tsec]").forEach(b => b.onclick = () => { S.tmSec = b.dataset.tsec; renderTests(); });
@@ -82,6 +82,14 @@ function tmLive(t) {
     const vb = e.target.closest("[data-ver]");
     if (vb) { const nv = vb.dataset.cur === "B" ? "A" : "B";
       try { await rpc("tm_teacher_assign", { p_token: S.tok, p_test: t.id, p_student: +vb.dataset.ver, p_version: nv }); tmPoll(t); } catch (err) { tmAlert(err.message); }
+      return; }
+    const sc = e.target.closest("[data-sc]");
+    if (sc) { const a = sc.dataset.sc, nm = sc.closest("tr").querySelector("td b").textContent;
+      if (a === "off" && !confirm("Go back to the class unlock code for this student?")) return;
+      if (a === "new" && !confirm("Make a new code for this student only? Their old code stops working.")) return;
+      try { const r = await rpc("tm_teacher_sepcode", { p_token: S.tok, p_test: t.id, p_student: +sc.dataset.s, p_action: a });
+        toast(r.code ? `${nm}'s own unlock code is ${r.code}. Give it to the proctor.` : `${nm} uses the class code again.`, true); tmPoll(t); }
+      catch (err) { tmAlert(err.message); }
       return; }
     const b = e.target.closest("[data-a]"); if (!b) return;
     const act = b.dataset.a; let val = null;
@@ -98,6 +106,7 @@ function tmLive(t) {
 async function tmPoll(t) {
   let d; try { d = await rpc("tm_teacher_live", { p_token: S.tok, p_test: t.id, p_class: S.tmSec === "all" ? null : +S.tmSec }); } catch (e) { return; }
   d.students.forEach(x => x.section = x.section == null ? "" : String(x.section));
+  let codes = null; try { codes = await rpc("tm_teacher_codes", { p_token: S.tok, p_test: t.id }); } catch (e) {}   // separate-location codes
   const tbl = document.getElementById("tmtable"); if (!tbl) return;
   const multiV = (t.versions || []).length > 1, clsV = ((t.windows.find(w => w.section === S.tmSec) || {}).version) || "A";
   const now = new Date(d.now), skew = now - new Date();
@@ -124,7 +133,12 @@ async function tmPoll(t) {
     const ev = (x.events || []).filter(e => !["start"].includes(e.kind));
     const flags = x.pauses ? `<span title="${esc(ev.map(e => new Date(e.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + "  " + (label[e.kind] || e.kind) + (e.kind === "next_part" ? " " + e.detail : "")).join("\n"))}" style="cursor:help">⚠️ left ${x.pauses}×</span>` : "";
     const sect = x.attempt && x.parts > 1 && x.status !== "submitted" ? ` <small class="mutedtxt" title="Which section they're working on">§${["", "I", "II", "III"][x.part] || x.part}</small>` : "";
-    return `<tr class="${x.status === "paused" ? "tmpaused" : ""}"><td><b>${esc(x.last)}</b>, ${esc(x.first)}${x.is_test ? " <span class='mutedtxt'>(test)</span>" : ""}</td>
+    const own = codes && codes[x.id];
+    const sep = !codes || x.status === "submitted" && !own ? ""
+      : own ? `<div class="sepcode" title="Testing in a separate location: only this code unlocks ${esc(x.first)}'s test, and ↻ for the class doesn't change it">🏫 Own code <b>${esc(own)}</b>
+          <button class="linkbtn2" data-sc="new" data-s="${x.id}" title="Make a new code for ${esc(x.first)} only">↻</button><button class="linkbtn2" data-sc="off" data-s="${x.id}" title="Go back to the class code">✕</button></div>`
+      : `<button class="linkbtn2 sepadd" data-sc="on" data-s="${x.id}" title="Testing in a separate location? Give ${esc(x.first)} their own unlock code">🏫 own code</button>`;
+    return `<tr class="${x.status === "paused" ? "tmpaused" : ""}"><td><b>${esc(x.last)}</b>, ${esc(x.first)}${x.is_test ? " <span class='mutedtxt'>(test)</span>" : ""}${sep}</td>
       ${S.tmSec === "all" ? `<td><span class="tag sec">${esc(tmCls(x.section))}</span></td>` : ""}
       <td>${st}${sect}</td>
       ${multiV ? `<td>${x.attempt ? `<span class="tag ${x.version === "B" ? "" : "sec"}" title="Version this student is taking">${esc(x.version)}</span>`
