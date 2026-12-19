@@ -243,7 +243,18 @@ async function tmResults(t) {
       <button class="tmchip ${S.tmRsec === "all" ? "on" : ""}" data-rsec="all">All</button>
       ${t.windows.map(w => `<button class="tmchip ${S.tmRsec === w.section ? "on" : ""}" data-rsec="${esc(w.section)}">${esc(w.label)}</button>`).join("")}</div>
       <span style="margin-left:auto"><b>${subs.length}</b> submitted${avg != null ? ` · average <b>${r1(avg)}%</b>` : ""}</span>
-      <button class="btn alt sm" id="tmcsv" ${subs.length ? "" : "disabled"}>⬇ Scores for Canvas (CSV)</button></div></div>
+      <button class="btn alt sm" id="tmcvgo" ${subs.length ? "" : "disabled"}>⬆ Send scores to Canvas</button></div></div>
+    <div class="card" id="tmcv" style="display:${S.tmCv ? "block" : "none"}"><h2 style="margin-top:0">Send scores to Canvas</h2>
+      <p class="mutedtxt" style="margin-top:-4px">Uses the scores below for <b>${S.tmRsec === "all" ? "all classes" : esc(tmCls(S.tmRsec))}</b> (${subs.length} submitted).
+        Students who haven't submitted are left blank, so Canvas keeps whatever it has for them.${hasF && subs.some(a => a.pending) ? ` <b style="color:#B34A00">${subs.filter(a => a.pending).length} student${subs.filter(a => a.pending).length === 1 ? " has" : "s have"} free-response parts not graded yet; those parts count as 0.</b>` : ""}</p>
+      <h3 style="margin:12px 0 4px">Fill in your Canvas gradebook (recommended)</h3>
+      <ol class="mutedtxt" style="margin-top:0"><li>In Canvas, open <b>Grades → Export → Export Entire Gradebook</b> and save the CSV.</li>
+        <li>Choose that file below, then pick the test's Canvas column (or let it make a new one).</li>
+        <li>Download the filled-in file, then in Canvas use <b>Grades → Import</b> and upload it. Canvas shows you the changes before saving.</li></ol>
+      <input type="file" id="tmcvfile" accept=".csv,text/csv"><div id="tmcvmap"></div>
+      <h3 style="margin:16px 0 4px">Or download a simple score sheet</h3>
+      <p class="mutedtxt" style="margin-top:0">One row per student with score and points possible. Handy for records; Canvas can't import this one directly.</p>
+      <button class="btn alt sm" id="tmcsv">⬇ Download score sheet (CSV)</button></div>
     <div class="card" style="padding:0"><h2 style="padding:14px 16px 0;margin:0">Questions</h2>
       <p class="mutedtxt" style="padding:0 16px">Green is the key. Click a different letter to change the key; every score updates right away.</p>
       <div style="overflow:auto"><table class="t"><thead><tr><th>#</th><th>Question</th><th>% right</th><th>Answers chosen</th></tr></thead><tbody>
@@ -273,13 +284,62 @@ async function tmResults(t) {
     const q = qs.find(x => x.id === b.dataset.q); if (q.answer.id === b.dataset.key) return;
     if (!confirm(`Change the key for this question to ${b.dataset.key}? Every student's score updates.`)) return;
     try { await rpc("tm_teacher_key", { p_token: S.tok, p_q: q.id, p_answer: { id: b.dataset.key } }); tmResults(t); } catch (e) { tmAlert(e.message); } });
+  document.getElementById("tmcvgo").onclick = () => { S.tmCv = !S.tmCv; const c = document.getElementById("tmcv"); c.style.display = S.tmCv ? "block" : "none"; if (S.tmCv) c.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  document.getElementById("tmcvfile").onchange = async e => { const f = e.target.files[0]; if (f) tmCanvasMap(t, subs, csvParse(await f.text())); };
   document.getElementById("tmcsv").onclick = () => {
-    const rows = [["Student", "Section", "Score", "Possible"], ...subs.map(a => [a.canvas_name || `${a.first} ${a.last}`, tmCls(a.section), fmtN(a.score), fmtN(a.possible)])];
+    const rows = [["Last", "First", "Class", "Score", "Possible", "Percent"], ...subs.map(a => [a.last, a.first, tmCls(a.section), fmtN(a.score), fmtN(a.possible), r1(100 * a.score / a.possible)])];
     const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
     const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     el.download = `${t.title.replace(/[^\w ]+/g, "")} scores.csv`; el.click(); };
 }
 
+
+// ---- Canvas import: fill the test's column in the teacher's own Canvas gradebook export (same idea as Homework → Export to Canvas)
+function tmCanvasMap(t, subs, rows) {
+  const box = document.getElementById("tmcvmap");
+  if (!rows.length || norm(rows[0][0]) !== "student") { box.innerHTML = `<div class="err">That doesn't look like a Canvas gradebook export (the first column should be "Student").</div>`; return; }
+  const head = rows[0];
+  let idEnd = head.findIndex(h => norm(h) === "section"); if (idEnd < 0) idEnd = Math.max(1, head.findIndex(h => norm(h) === "sis login id"));
+  const cols = head.slice(idEnd + 1).map((h, i) => ({ h, i: i + idEnd + 1 })).filter(c => /\(\d+\)\s*$/.test(c.h));
+  const ppRow = rows.find(r => /points possible/i.test(r[0] || ""));
+  const words = norm(t.title).split(" ").filter(w => w.length > 2 && !["test", "the", "and"].includes(w));
+  const score = c => norm(c.h).includes(norm(t.title)) ? 99 : words.filter(w => norm(c.h).includes(w)).length;
+  const best = cols.slice().sort((x, y) => score(y) - score(x))[0];
+  const guess = best && score(best) >= Math.max(1, words.length) ? best : null;
+  const ptsOf = c => ppRow ? parseFloat(ppRow[c.i]) : NaN;
+  box.innerHTML = `<div class="card" style="margin-top:12px;background:#FAFCFE">
+    <div class="row" style="margin:6px 0;flex-wrap:wrap"><b>${esc(t.title)}</b> → <select id="tmcvcol"><option value="new">➕ New column: "${esc(t.title)}" (out of ${fmtN(t.possible)})</option>
+      ${cols.map(c => `<option value="${c.i}" ${guess && guess.i === c.i ? "selected" : ""}>${esc(c.h)}${isNaN(ptsOf(c)) ? "" : ` · ${fmtN(ptsOf(c))} pts`}</option>`).join("")}</select></div>
+    <div id="tmcvnote" class="mutedtxt" style="margin:4px 0 8px"></div>
+    <button class="btn" id="tmcvmk">⬇ Download file for Canvas import</button><div id="tmcvrep"></div></div>`;
+  const sel = document.getElementById("tmcvcol"), note = document.getElementById("tmcvnote");
+  const scaleTo = () => { if (sel.value === "new") return +t.possible; const p = ptsOf(cols.find(c => c.i === +sel.value)); return isNaN(p) || p <= 0 ? +t.possible : p; };
+  const showNote = () => { const P = scaleTo();
+    note.innerHTML = Math.abs(P - t.possible) < 1e-9 ? `Scores go in as points out of ${fmtN(t.possible)}, the same as this test.`
+      : `That Canvas column is out of <b>${fmtN(P)}</b> and this test is out of <b>${fmtN(t.possible)}</b>, so scores are scaled: a student with ${fmtN(t.possible)} / ${fmtN(t.possible)} gets ${fmtN(P)} in Canvas (same percent).`; };
+  sel.onchange = showNote; showNote();
+  document.getElementById("tmcvmk").onclick = () => {
+    const P = scaleTo(), isNew = sel.value === "new", col = isNew ? -1 : +sel.value;
+    const val = a => { const v = a.possible ? a.score / a.possible * P : 0; return String(Math.round(v * 100) / 100); };
+    const out = [[...head.slice(0, idEnd + 1), isNew ? t.title : head[col]]], matched = new Set(), miss = [];
+    const byName = subs.map(a => ({ a, l: norm(a.last), f: norm(a.first) }));
+    for (const r of rows.slice(1)) {
+      const name = r[0] || "";
+      if (/points possible/i.test(name)) { out.push([...r.slice(0, idEnd + 1), isNew ? String(t.possible) : r[col]]); continue; }
+      if (/^student, test$/i.test(name.trim())) continue;
+      const [cl, cf = ""] = name.split(",").map(norm);
+      const hit = byName.find(x => x.l === cl && (cf.startsWith(x.f) || x.f.startsWith(cf.split(" ")[0] || "#")))
+               || byName.find(x => x.l === cl && byName.filter(y => y.l === cl).length === 1);
+      if (!hit) { miss.push(name); out.push([...r.slice(0, idEnd + 1), ""]); continue; }
+      matched.add(hit.a.student_id); out.push([...r.slice(0, idEnd + 1), val(hit.a)]);
+    }
+    const here = subs.filter(a => !matched.has(a.student_id));
+    download(`canvas_import_${t.title.replace(/[^\w]+/g, "_")}.csv`, out);
+    document.getElementById("tmcvrep").innerHTML = `<div class="ok">Filled in ${matched.size} score${matched.size === 1 ? "" : "s"}. File downloaded.</div>
+      ${here.length ? `<div class="err">Submitted here but not found in the Canvas file (left out): ${here.map(a => esc(a.first + " " + a.last)).join("; ")}</div>` : ""}
+      ${miss.length ? `<div class="mutedtxt" style="margin-top:6px">In Canvas with no submitted test here (left blank): ${miss.map(esc).join("; ")}</div>` : ""}`;
+  };
+}
 
 // ---- Grade FRQs: rubric checklist with auto-suggestions; the teacher confirms every score
 // Rubric checks (from the private question file): num{f,min,max}, numin{f?,min,max}, re{re,f?}, eq{f,v}, has{f,v}, lacks{f,v}, all[], any[]
