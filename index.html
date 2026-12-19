@@ -437,10 +437,29 @@ async function showList() {
   who.innerHTML = `<span>${esc(d.name)}</span><button class="linkbtn" id="lo">Log out</button>`;
   document.getElementById("lo").onclick = logout;
   const list = [...d.assignments].sort((a, b) => a.sort - b.sort);
+  // homework groups (weekly homework, EOC Review): one section each, in group order
+  const gmeta = d.groups || [], grps = [...new Set(list.map(a => a.grp || "eoc"))]
+    .sort((x, y) => ((gmeta.find(g => g.grp === x) || {}).sort ?? 9) - ((gmeta.find(g => g.grp === y) || {}).sort ?? 9));
+  const onlyEoc = grps.length <= 1 && (grps[0] || "eoc") === "eoc";
+  const card = a => `
+      <button class="acard" data-id="${a.id}" ${a.status === "upcoming" ? "disabled" : ""}>
+        <div class="main">
+          <div class="title">${esc(a.title)} ${statusChip(a)}${d.is_test && a.hidden ? ` <span class="chip">Hidden from students</span>` : ""}</div>
+          <div class="meta">${(a.sets || []).map(s => `${esc(s.title)} <span class="chip ${s.calc ? "calc" : "nocalc"}">${s.calc ? "Calculator" : "No calculator"}</span>`).join(" &nbsp;")}</div>
+          <div class="meta">${dueLine(a)}</div>
+          <div class="bar"><i style="width:${a.parts ? (100 * a.done / a.parts) : 0}%"></i></div>
+          <div class="meta">${a.done} of ${a.parts} questions finished</div>
+        </div>
+        <div class="score"><b>${fmt(a.score)}</b><small>/ 100</small></div>
+      </button>`;
+  const sections = onlyEoc ? `<div class="alist">${list.map(card).join("") || `<p class="center">No homework yet.</p>`}</div>`
+    : grps.map(g => `<h2 style="margin:22px 0 8px">${esc((gmeta.find(x => x.grp === g) || {}).title || "Homework")}</h2>
+        <div class="alist">${list.filter(a => (a.grp || "eoc") === g).map(card).join("")}</div>`).join("") || `<p class="center">No homework yet.</p>`;
   app.innerHTML = `${tabsHtml("homework")}
-    ${d.is_test ? `<div class="banner">Teacher preview: you're the hidden Test Student. Every night is open, and nothing here counts.</div>` : ""}
-    <h1>EOC Review Homework</h1>
-    <p class="sub">Each night is worth 100 points. Questions marked <span class="chip nocalc">No calculator</span> are practice for the first 19 questions of the EOC.</p>
+    ${d.is_test ? `<div class="banner">Teacher preview: you're the hidden Test Student. Every assignment is open, and nothing here counts.</div>` : ""}
+    <h1>${onlyEoc ? "EOC Review Homework" : "Homework"}</h1>
+    <p class="sub">${onlyEoc ? `Each night is worth 100 points. Questions marked <span class="chip nocalc">No calculator</span> are practice for the first 19 questions of the EOC.`
+      : `Each assignment is worth 100 points. Weekly homework opens at the start of the week and is due at the end of the week.`}</p>
     ${pg ? progressHtml(list, pg, d.is_test) : ""}
     <div class="tools">
       <button class="toolbtn" data-t="hub">📘 Review topics</button>
@@ -448,18 +467,7 @@ async function showList() {
       <button class="toolbtn" data-t="eoc-expect">🗓 What to expect on the EOC</button>
       <button class="toolbtn" data-t="eoc-strategies">🎯 Test strategies</button>
     </div>
-    <div class="alist">${list.map(a => `
-      <button class="acard" data-id="${a.id}" ${a.status === "upcoming" ? "disabled" : ""}>
-        <div class="main">
-          <div class="title">${esc(a.title)} ${statusChip(a)}</div>
-          <div class="meta">${(a.sets || []).map(s => `${esc(s.title)} <span class="chip ${s.calc ? "calc" : "nocalc"}">${s.calc ? "Calculator" : "No calculator"}</span>`).join(" &nbsp;")}</div>
-          <div class="meta">${dueLine(a)}</div>
-          <div class="bar"><i style="width:${a.parts ? (100 * a.done / a.parts) : 0}%"></i></div>
-          <div class="meta">${a.done} of ${a.parts} questions finished</div>
-        </div>
-        <div class="score"><b>${fmt(a.score)}</b><small>/ 100</small></div>
-      </button>`).join("") || `<p class="center">No homework yet.</p>`}
-    </div>`;
+    ${sections}`;
   wireTabs();
   app.querySelectorAll(".acard, [data-go]").forEach(b => b.onclick = () => showAssignment(b.dataset.id || b.dataset.go));
   app.querySelectorAll("[data-t]").forEach(b => b.onclick = () => b.dataset.t === "hub" ? showReviewHub(true) : drawer.open(b.dataset.t));

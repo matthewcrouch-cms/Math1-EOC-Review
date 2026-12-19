@@ -697,28 +697,29 @@ function renderRoster() {
 // ---------------- DUE DATES ----------------
 function nextSchoolDay(d, off) { const x = new Date(d); do { x.setDate(x.getDate() + 1); } while (x.getDay() === 0 || x.getDay() === 6 || off.has(ymd(x))); return x; }
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-function scheduleEditor(rows, saveFn, note) {
+function scheduleEditor(rows, saveFn, note, sel = "#sched", quick = true) {
   const off = new Set(D().no_school.map(n => n.day));
-  app.querySelector("#sched").innerHTML = `
-    <div class="card" style="background:#FAFCFE"><h2>Quick fill</h2>
+  const box = app.querySelector(sel);
+  box.innerHTML = `
+    ${quick ? `<div class="card" style="background:#FAFCFE"><h2>Quick fill</h2>
       <div class="row"><label>Night 1 is assigned on <input type="date" id="qs"></label>
         <label>Opens at <input type="time" id="qo" value="07:00"></label><label>Due next school day at <input type="time" id="qd" value="07:30"></label>
         <label>Everything closes <input type="datetime-local" id="qc"></label><button class="btn alt" id="qf">Fill in the table</button></div>
-      <p class="mutedtxt" style="margin-bottom:0">One night per school day. Weekends and no-school days are skipped. Nothing is saved until you click Save.</p></div>
-    <table class="t"><tr><th>Night</th><th>Sets</th><th>Opens</th><th>Due</th><th>Closes</th></tr>
+      <p class="mutedtxt" style="margin-bottom:0">One night per school day. Weekends and no-school days are skipped. Nothing is saved until you click Save.</p></div>` : ""}
+    <table class="t"><tr><th>Homework</th><th>Sets</th><th>Opens</th><th>Due</th><th>Closes</th></tr>
       ${rows.map(a => `<tr data-a="${a.id}"><td><b>${esc(a.title)}</b></td><td class="mutedtxt">${a.set_ids.map(id => `${setTitle(id)} ${D().sets.find(s => s.id === id).calc ? "" : "(no calc)"}`).join(" + ")}</td>
         <td><input type="datetime-local" data-k="opens" value="${toLocalInput(a.opens)}"></td><td><input type="datetime-local" data-k="due" value="${toLocalInput(a.due)}"></td>
         <td><input type="datetime-local" data-k="closes" value="${toLocalInput(a.closes)}"></td></tr>`).join("")}</table>
-    <div class="row" style="margin-top:12px"><button class="btn" id="sv">Save</button><span class="mutedtxt">${note || ""}</span></div>`;
-  const q = s => app.querySelector(s);
+    <div class="row" style="margin-top:12px"><button class="btn" data-sv="1">Save</button><span class="mutedtxt">${note || ""}</span></div>`;
+  const q = s => box.querySelector(s);
   const first = rows[0] && rows[0].opens ? new Date(rows[0].opens) : null;
-  if (first) q("#qs").value = ymd(first);
-  if (rows[0] && rows[0].closes) q("#qc").value = toLocalInput(rows[rows.length - 1].closes);
-  q("#qf").onclick = () => {
+  if (quick && first) q("#qs").value = ymd(first);
+  if (quick && rows[0] && rows[0].closes) q("#qc").value = toLocalInput(rows[rows.length - 1].closes);
+  if (quick) q("#qf").onclick = () => {
     if (!q("#qs").value) return toast("Pick the date Night 1 is assigned.");
     let d = new Date(q("#qs").value + "T12:00");
     const [oh, om] = q("#qo").value.split(":"), [dh, dm] = q("#qd").value.split(":");
-    app.querySelectorAll("#sched tr[data-a]").forEach((tr, i) => {
+    box.querySelectorAll("tr[data-a]").forEach((tr, i) => {
       if (i > 0) d = nextSchoolDay(d, off);
       const o = new Date(d); o.setHours(+oh, +om, 0, 0);
       const due = nextSchoolDay(d, off); due.setHours(+dh, +dm, 0, 0);
@@ -727,8 +728,8 @@ function scheduleEditor(rows, saveFn, note) {
       if (q("#qc").value) tr.querySelector("[data-k=closes]").value = q("#qc").value;
     });
   };
-  q("#sv").onclick = async () => {
-    const out = [...app.querySelectorAll("#sched tr[data-a]")].map(tr => {
+  q("[data-sv]").onclick = async () => {
+    const out = [...box.querySelectorAll("tr[data-a]")].map(tr => {
       const v = k => tr.querySelector(`[data-k=${k}]`).value;
       if (!v("opens") || !v("due") || !v("closes")) return null;
       return { a: tr.dataset.a, opens: new Date(v("opens")).toISOString(), due: new Date(v("due")).toISOString(), closes: new Date(v("closes")).toISOString() };
@@ -865,6 +866,7 @@ async function renderAdmin() {
         <button class="btn" id="tadd">Add teacher</button></div>
       <p class="mutedtxt">Send them the teacher link and their starting password; they can change it under their name in the menu.</p></div>
     ${tm ? adminTestsCard(tm) : ""}
+    ${groupsCard()}
     <div class="card"><h2>Scoring rules ${sc.draft ? `<span class="tag">draft</span>` : ""}</h2>
       <p class="mutedtxt" style="margin-top:-6px">Changes apply right away to every teacher's gradebook, including work already finished.</p>
       <div class="grid2">
@@ -876,7 +878,9 @@ async function renderAdmin() {
         <label style="flex-direction:row;align-items:center;gap:8px;margin-top:22px"><input type="checkbox" id="s_dr" ${sc.draft ? "checked" : ""}> Show “draft rules” to students</label></div>
       <button class="btn" id="ssave" style="margin-top:12px">Save scoring rules</button></div>
     <div class="card scroll"><h2>Department default due dates</h2>
-      <p class="mutedtxt" style="margin-top:-6px">New teachers start with these dates. Changing them here doesn't change dates a teacher already has.</p><div id="sched"></div></div>
+      <p class="mutedtxt" style="margin-top:-6px">New teachers start with these dates. Changing them here doesn't change dates a teacher already has.</p><div id="sched"></div>
+      ${(D().hidden_assignments || []).length ? `<h2 style="margin-top:18px">Hidden homework (groups switched off)</h2>
+        <p class="mutedtxt" style="margin-top:-6px">Students and teachers don't see these yet. Set their starting dates here; teachers can change dates for their own classes once the group is on.</p><div id="schedh"></div>` : ""}</div>
     <div class="card"><h2>No-school days</h2>
       <div class="row" style="margin-bottom:10px">${D().no_school.map(n => `<span class="chip closed" style="font-size:.88rem;padding:4px 10px">${n.day}${n.note ? " · " + esc(n.note) : ""} <a href="#" data-rm="${n.day}">✕</a></span>`).join("") || `<span class="mutedtxt">None yet.</span>`}</div>
       <div class="row"><input type="date" id="nd"><input type="text" id="nn" placeholder="Note (optional)"><button class="btn alt" id="nadd">Add day</button></div></div>`;
@@ -910,10 +914,28 @@ async function renderAdmin() {
     refresh();
   };
   scheduleEditor(D().assignments.map(a => ({ ...a, ...a.default })), rows => call("a_defaults", { p_rows: rows }, "Default dates saved."));
+  if ((D().hidden_assignments || []).length) scheduleEditor(D().hidden_assignments, rows => call("a_defaults", { p_rows: rows }, "Default dates saved."), "", "#schedh", false);
+  app.querySelectorAll("[data-grp]").forEach(c => c.onchange = async () => {
+    const g = (D().groups || []).find(x => x.grp === c.dataset.grp);
+    if (!confirm(c.checked ? `Show "${g.title}" (${g.count} assignments) to every teacher's students now?` : `Hide "${g.title}" from students and teachers? Student work is kept, and it comes back when you switch it on.`)) { c.checked = !c.checked; return; }
+    try { await call("a_group_set", { p_grp: c.dataset.grp, p_visible: c.checked }, c.checked ? `${g.title} is on.` : `${g.title} is hidden.`); } catch (e) { c.checked = !c.checked; return; }
+    await refresh(); S.tab = "admin"; renderAdmin();
+  });
   document.getElementById("nadd").onclick = async () => { const d = document.getElementById("nd").value; if (!d) return;
     await call("a_no_school", { p_day: d, p_note: document.getElementById("nn").value, p_remove: false }); await refresh(); S.tab = "admin"; renderAdmin(); };
   app.querySelectorAll("[data-rm]").forEach(a => a.onclick = async e => { e.preventDefault();
     await call("a_no_school", { p_day: a.dataset.rm, p_note: null, p_remove: true }); await refresh(); renderAdmin(); });
+}
+
+function groupsCard() {
+  const gs = D().groups || [];
+  if (!gs.length) return "";
+  return `<div class="card"><h2>Homework groups</h2>
+    <p class="mutedtxt" style="margin-top:-6px">A group that's off is hidden from students and from every teacher's Homework, Progress, Standards and Family pages.
+      Student work is kept. The 👁 Preview (Test Student) always sees every group, so you can check homework before switching it on.</p>
+    <table class="t"><tr><th>Group</th><th class="c">Assignments</th><th>Showing to students</th></tr>
+    ${gs.map(g => `<tr><td><b>${esc(g.title)}</b></td><td class="c">${g.count}</td>
+      <td><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-grp="${g.grp}" ${g.visible ? "checked" : ""}> ${g.visible ? "On" : "Off (hidden)"}</label></td></tr>`).join("")}</table></div>`;
 }
 
 function adminTestsCard(tm) {

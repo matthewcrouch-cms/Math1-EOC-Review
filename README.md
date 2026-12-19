@@ -26,6 +26,13 @@ Answer keys live **only in Supabase**, never in this public repo. Grading happen
 Re-running a new `seed.sql` updates question text, hints, and keys in place. It keeps student work, due dates, and on/off switches.
 `schema.sql` is safe to re-run too (it never deletes data).
 
+## Homework groups (weekly homework and EOC Review)
+
+[`supabase/weekly.sql`](supabase/weekly.sql) puts every assignment in a group with an on/off switch (**Admin → Homework groups**).
+A group that's off is hidden from students and from teachers' Homework, Progress, Standards and Family pages; the Test Student preview still sees it.
+The EOC nights are the **EOC Review Homework** group (on). The spring weekly homework is the **Weekly Homework** group (off until the admin switches it on);
+its questions and keys come in a private file, like `seed.sql`. Run `weekly.sql` after `schema.sql`, `progress.sql` and `warmups.sql`, and again if you re-run any of them.
+
 ## Night plan (department default)
 
 | Night | Assigned | Set |
