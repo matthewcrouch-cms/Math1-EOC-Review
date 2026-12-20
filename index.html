@@ -113,7 +113,7 @@ function showPin(id, name, back) {
         const r = await rpc("hw_login", { p_student: id, p_pin: pin });
         state.token = r.token; store.set("eoc_token", r.token); document.onkeydown = null; state.me = null;
         if (NEXT) { location.href = NEXT; return; }
-        go(store.get("eoc_tab") || "homework");
+        go(store.get("eoc_tab") || "today");
       } catch (e) {
         document.getElementById("perr").innerHTML = `<div class="err">${esc(e.message)}</div>`;
         pin = ""; dots(); busy = false;
@@ -134,7 +134,7 @@ async function logout() {
 // ---------------- TABS ----------------
 // Tests tab shows only when the student has a test open, in progress, or submitted (Test mode lives on test.html)
 const NEXT = new URLSearchParams(location.search).get("next") === "test.html" ? "test.html" : null;
-const TABS = [["warmups", "☀️ Warm-Ups"], ["review", "🎡 In-Class Review"], ["homework", "📝 Homework"]];
+const TABS = [["today", "🏠 Today"], ["warmups", "☀️ Warm-Ups"], ["review", "🎡 In-Class Review"], ["homework", "📝 Homework"]];
 function stopPoll() { if (state.poll) { clearInterval(state.poll); state.poll = null; } }
 function tabsHtml(on) { return `<nav class="tabs">${TABS.concat(state.hasTests ? [["tests", "📋 Tests"]] : []).map(([k, l]) => `<button data-tab="${k}" class="${on === k ? "on" : ""}">${l}</button>`).join("")}</nav>`; }
 function wireTabs() { app.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => go(b.dataset.tab)); }
@@ -143,7 +143,8 @@ function go(tab) {
   store.set("eoc_tab", tab);
   if (tab === "review") return showClassReview();
   if (tab === "warmups") return showWarmups();
-  return showList();
+  if (tab === "homework") return showList();
+  return showToday();
 }
 async function loadTests() {
   try { const th = await rpc("tm_student_home", { p_token: state.token }); state.hasTests = (th.tests || []).length > 0; } catch (e) { state.hasTests = false; }
@@ -391,6 +392,101 @@ function dueLine(a) {
   if (a.status === "closed") return `Closed ${fmtDate(a.closes)}`;
   if (a.status === "late") return `Was due ${fmtDate(a.due)} · −${lp}% per school day late · closes ${fmtDate(a.closes)}`;
   return a.due ? `Due ${fmtDate(a.due)} at ${fmtTime(a.due)}` : "Open";
+}
+
+// ---------------- TODAY (home): countdown to the EOC, tonight's homework, the review calendar, skills to work on ----------------
+const EOC_START = new Date("2027-01-14T07:15:00-05:00");
+const ymdNY = d => new Date(d).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+async function showToday() {
+  stopPoll(); calc.hide(); drawer.close();
+  if (!(await ensureMe())) return;
+  app.innerHTML = `${tabsHtml("today")}<p class="center">Loading…</p>`; wireTabs();
+  let d, pg, rv;
+  try { [d, pg, rv] = await Promise.all([rpc("hw_my_assignments", { p_token: state.token }), rpc("hw_progress", { p_token: state.token }).catch(() => null),
+                                          rpc("hw_review", { p_token: state.token }).catch(() => null)]); } catch (e) { return handle(e); }
+  state.me = d;
+  const now = new Date(), today = ymdNY(now);
+  const real = a => !a.opens || now < new Date(a.opens) ? "upcoming" : now <= new Date(a.due) ? "open" : now <= new Date(a.closes) ? "late" : "closed";
+  const list = [...d.assignments].sort((a, b) => a.sort - b.sort).map(a => ({ ...a, status: real(a) }));   // real dates (the preview student has everything open)
+  const unfinished = a => !(a.parts && a.done === a.parts);
+  // tonight: the open night due soonest; else the next one to open
+  const open = list.filter(a => a.status === "open").sort((a, b) => new Date(a.due) - new Date(b.due));
+  const night = open[0] || list.filter(a => a.status === "upcoming" && a.opens).sort((a, b) => new Date(a.opens) - new Date(b.opens))[0];
+  const behind = list.filter(a => a.status === "late" && unfinished(a));
+  // the review calendar: school days are the days nights open or are due (one night per school day), through the EOC
+  const days = {};
+  list.forEach(a => { if (a.opens) (days[ymdNY(a.opens)] = days[ymdNY(a.opens)] || { opens: [], due: [] }).opens.push(a);
+                      if (a.due) (days[ymdNY(a.due)] = days[ymdNY(a.due)] || { opens: [], due: [] }).due.push(a); });
+  const eocDay = ymdNY(EOC_START), start = new Date(today + "T12:00:00");
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));            // Monday of this week
+  const weeks = [];
+  for (let w = new Date(start); ymdNY(w) <= eocDay; w.setDate(w.getDate() + 7)) {
+    const row = [];
+    for (let i = 0; i < 5; i++) { const x = new Date(w); x.setDate(w.getDate() + i); row.push(ymdNY(x)); }
+    weeks.push(row);
+  }
+  const school = k => k === eocDay || !!days[k];                          // a night opens or is due that day
+  const dayCell = k => {
+    if (k > eocDay) return `<div class="tday blank" aria-hidden="true"></div>`;
+    const dt = new Date(k + "T12:00:00"), lab = dt.toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric" });
+    const cls = ["tday", k === today ? "now" : "", k < today ? "past" : "", k === eocDay ? "eoc" : "", school(k) || k === eocDay ? "" : "off"].join(" ");
+    const dueHere = k === eocDay ? [] : (days[k] ? days[k].due : []).filter(a => a.status !== "closed");
+    const body = k === eocDay ? `<b>Math 1 EOC</b><span>7:15 AM</span>` : school(k) ? `<b>EOC Review</b>${dueHere.length ? `<span>${esc(dueHere.map(a => a.title).join(", "))} due</span>` : ""}` : `<span>No school</span>`;
+    return `<div class="${cls}"><em>${lab}${k === today ? " · Today" : ""}</em>${body}</div>`;
+  };
+  // skills: topics under 80% right on the first try (3+ questions), weakest first
+  const topics = ((pg && pg.topics) || []).filter(t => t.tried >= 3).map(t => ({ ...t, pct: Math.round(100 * t.first / t.tried) })).sort((a, b) => a.pct - b.pct);
+  const weak = topics.filter(t => t.pct < 80).slice(0, 3), strong = topics.filter(t => t.pct >= 80).slice(-1);
+  const live = rv && rv.cur_item;
+  const pct = a => a.parts ? Math.round(100 * a.done / a.parts) : 0;
+  app.innerHTML = `${tabsHtml("today")}
+    ${d.is_test ? `<div class="banner">Teacher preview: you're the hidden Test Student. Dates below are the real ones students see.</div>` : ""}
+    <div class="thead"><div><div class="tdate">${now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "America/New_York" })}</div>
+      <h1>${now.getHours() < 12 ? "Good morning" : now.getHours() < 17 ? "Good afternoon" : "Good evening"}, ${esc((d.name || "").split(" ")[0])}</h1></div></div>
+    <div class="tcount" id="tcount"></div>
+    <div class="tgrid">
+      <div class="tcol">
+        ${night ? `<section class="tcard due"><div class="thd"><h2>${night.status === "open" ? "Tonight's homework" : "Next homework"}</h2>
+            <span class="tpill">${night.status === "open" ? `Due ${fmtDate(night.due)} at ${fmtTime(night.due)}` : `Opens ${fmtDate(night.opens)}`}</span></div>
+          <div class="trow"><div style="flex:1 1 260px;min-width:0"><div class="tbig">${esc(night.title)}</div>
+            <div class="tmut">${night.done} of ${night.parts} questions finished</div><div class="bar"><i style="width:${pct(night)}%"></i></div></div>
+            <div class="trow" style="gap:14px"><div class="tscore"><b>${fmt(night.score)}</b><small>of 100</small></div>
+            ${night.status === "open" ? `<button class="btn" data-go="${esc(night.id)}">${night.done ? "Keep going" : "Start"}</button>` : ""}</div></div>
+          ${behind.length ? `<div class="tfoot">📌 Still open late: ${behind.map(a => `<button class="tlink" data-go="${esc(a.id)}">${esc(a.title)}</button>`).join(", ")}</div>` : ""}</section>`
+        : `<section class="tcard"><h2>Homework</h2><p class="tmut">No homework is open right now.</p></section>`}
+        <section class="tcard"><div class="thd"><h2>In-Class Review</h2>${live ? `<span class="tpill live">Live now</span>` : ""}</div>
+          <p class="tmut" style="margin:6px 0 12px">${live ? "Your teacher has a released EOC question up right now." : "Released EOC questions, one at a time, when your teacher starts them in class."}</p>
+          <button class="btn ${live ? "" : "alt"}" data-tab="review">${live ? "Join now" : "Open In-Class Review"}</button></section>
+        <section class="tcard"><div class="thd"><h2>Between now and the EOC</h2></div>
+          <div class="tcal">${weeks.map(r => `<div class="tweek">${r.map(dayCell).join("")}</div>`).join("")}</div></section>
+      </div>
+      <aside class="tcol">
+        <section class="tcard"><h2>Skills to work on</h2>
+          <p class="tmut" style="margin:4px 0 12px">From your first tries on EOC homework.</p>
+          ${weak.length ? weak.map(t => `<button class="tskill" data-t="${esc(t.topic)}"><span><b>${esc(EOC.topicName(t.topic))}</b><em class="lo">${t.pct}%</em></span><i><s style="width:${t.pct}%"></s></i></button>`).join("")
+            : topics.length ? `<p class="tmut">Nothing under 80% right now. Keep it up!</p>` : `<p class="tmut">Finish a few homework questions and your skills show up here.</p>`}
+          ${strong.length && weak.length ? `<div class="tmut" style="margin-top:8px;font-size:.85rem">Strongest: <b>${esc(EOC.topicName(strong[0].topic))}</b> (${strong[0].pct}%)</div>` : ""}
+          ${weak.length ? `<p class="tmut" style="font-size:.82rem;margin:8px 0 0">Tap a skill to open its review page.</p>` : ""}</section>
+        <section class="tcard"><h2>Quick links</h2><div class="tlinks">
+          <button class="tlink" data-tab="warmups">☀️ Warm-Ups</button><button class="tlink" data-tab="homework">📝 All homework and my progress</button>
+          <button class="tlink" data-t="hub">📘 Review topics</button><button class="tlink" data-t="eoc-expect">🗓 What to expect on the EOC</button>
+          <button class="tlink" data-t="eoc-strategies">🎯 Test strategies</button></div></section>
+      </aside>
+    </div>`;
+  wireTabs();
+  app.querySelectorAll("[data-go]").forEach(b => b.onclick = () => showAssignment(b.dataset.go));
+  app.querySelectorAll("[data-t]").forEach(b => b.onclick = () => b.dataset.t === "hub" ? showReviewHub(true) : drawer.open(b.dataset.t));
+  const tick = () => {
+    const el = document.getElementById("tcount"); if (!el) return stopPoll();
+    const ms = EOC_START - new Date();
+    if (ms <= 0) { el.innerHTML = `<div class="tcwhat">🐺 Math 1 EOC day. You've got this, Wolves!</div>`; return; }
+    const D = Math.floor(ms / 864e5), H = Math.floor(ms / 36e5) % 24, M = Math.floor(ms / 6e4) % 60, S = Math.floor(ms / 1e3) % 60;
+    const schoolLeft = Object.keys(days).filter(k => k >= today && k < eocDay && school(k)).length;
+    el.innerHTML = `<div class="tcwhat">Countdown to the Math 1 EOC<span>Thursday, January 14 at 7:15 AM</span></div>
+      <div class="tcnums"><div><b>${D}</b><small>days</small></div><div><b>${H}</b><small>hours</small></div><div><b>${String(M).padStart(2, "0")}</b><small>min</small></div><div><b>${String(S).padStart(2, "0")}</b><small>sec</small></div></div>
+      <div class="tcleft">${schoolLeft} school day${schoolLeft === 1 ? "" : "s"} of review left</div>`;
+  };
+  tick(); state.poll = setInterval(tick, 1000);
 }
 
 // ---------------- PROGRESS DASHBOARD (top of the Homework tab; drawing lives in js/progress.js) ----------------
@@ -667,7 +763,7 @@ async function takeHint(pid) {
   state.confirm = null; rerenderPart(pid);
 }
 
-state.token && NEXT ? (location.href = NEXT) : state.token ? go(store.get("eoc_tab") || "homework") : showLogin();
+state.token && NEXT ? (location.href = NEXT) : state.token ? go(store.get("eoc_tab") || "today") : showLogin();
 </script>
 </body>
 </html>

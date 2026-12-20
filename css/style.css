@@ -333,3 +333,33 @@ b.tilefill{display:inline-block;border:1.5px solid var(--good);border-radius:8px
 .ptopic:hover span{text-decoration:underline}
 .ptopic em{font-style:normal;font-weight:800;white-space:nowrap}
 .ptopic em.hi{color:#2E7D32} .ptopic em.lo{color:#A61B1B}
+
+/* ---- Today (home) ---- */
+.thead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:6px 0 14px}
+.thead h1{margin:2px 0 0}.tdate{color:var(--muted);font-weight:600}
+.tcount{background:var(--blue-dk);color:#fff;border-radius:14px;padding:16px 20px;display:flex;align-items:center;gap:18px 28px;flex-wrap:wrap;margin-bottom:18px;border-bottom:4px solid var(--orange)}
+.tcwhat{font-weight:800;font-size:1.15rem;display:flex;flex-direction:column}.tcwhat span{font-weight:500;font-size:.9rem;opacity:.9}
+.tcnums{display:flex;gap:10px}.tcnums div{background:rgba(255,255,255,.14);border-radius:10px;min-width:64px;padding:6px 8px;text-align:center}
+.tcnums b{display:block;font-size:1.7rem;line-height:1.1;font-variant-numeric:tabular-nums}.tcnums small{font-size:.75rem;opacity:.9}
+.tcleft{margin-left:auto;font-weight:700;background:var(--orange);border-radius:999px;padding:6px 14px}
+.tgrid{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}.tgrid>.tcol{display:flex;flex-direction:column;gap:18px;min-width:0}
+.tgrid>.tcol:first-child{flex:999 1 560px}.tgrid>aside.tcol{flex:1 1 280px}
+.tcard{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px}.tcard h2{margin:0;font-size:1.15rem}
+.tcard.due{border:2px solid var(--orange)}.thd{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.tpill{background:var(--orange-lt);color:#A84500;border-radius:999px;padding:4px 12px;font-weight:700;font-size:.85rem}.tpill.live{background:#E7F5EB;color:#1E7A35}
+.trow{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-top:12px}.tbig{font-size:1.25rem;font-weight:800}
+.tmut{color:var(--muted)}.tscore{text-align:right}.tscore b{display:block;font-size:1.7rem;line-height:1}.tscore small{color:var(--muted);font-size:.8rem}
+.tfoot{margin-top:12px;padding-top:10px;border-top:1px solid #EEF2F6;font-size:.92rem}
+.tcal{display:flex;flex-direction:column;gap:8px;margin-top:12px}.tweek{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.tday{border:1px solid var(--line);border-radius:10px;padding:8px;min-height:62px;display:flex;flex-direction:column;gap:2px;font-size:.85rem}
+.tday em{font-style:normal;color:var(--muted);font-size:.78rem;font-weight:600}.tday b{color:var(--blue-dk)}.tday span{color:var(--muted);font-size:.78rem}
+.tday.now{background:var(--blue-lt);border-color:var(--blue)}.tday.past{opacity:.5}.tday.off{background:#F3F5F8;border-style:dashed}.tday.off b{color:var(--muted)}
+.tday.eoc{background:var(--orange);border-color:var(--orange);color:#fff}.tday.eoc b,.tday.eoc em,.tday.eoc span{color:#fff}
+.tskill{display:block;width:100%;text-align:left;background:none;border:none;padding:6px 0;cursor:pointer}
+.tskill span{display:flex;justify-content:space-between;gap:8px}.tskill em{font-style:normal;font-weight:800}.tskill em.lo{color:#A84500}
+.tskill i{display:block;height:8px;background:var(--orange-lt);border-radius:999px;margin-top:5px;overflow:hidden}.tskill s{display:block;height:100%;background:var(--orange)}
+.tskill:hover b{text-decoration:underline}.tlinks{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin-top:8px}.tlink{background:none;border:none;color:var(--blue-dk);font-weight:700;padding:0;cursor:pointer;font:inherit;font-weight:700}.tlink:hover{text-decoration:underline}.tlinks .tlink{padding:8px 0}
+@media (max-width:640px){.tweek{grid-template-columns:repeat(5,minmax(56px,1fr));overflow-x:auto}.tcleft{margin-left:0}.tday{min-height:56px;padding:6px}}
+.tday.blank{border:none;background:none}
+.btn{background:var(--blue-dk);color:#fff;border:none;border-radius:10px;padding:10px 18px;font-weight:700;min-height:42px;cursor:pointer}
+.btn:hover{filter:brightness(1.08)} .btn.alt{background:#fff;color:var(--blue-dk);border:1.5px solid var(--blue)} .btn.alt:hover{background:var(--blue-lt);filter:none}
