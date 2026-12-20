@@ -113,6 +113,20 @@
   .vbtn{background:var(--blue-lt);color:var(--blue-dk);border:1.5px solid #B9D7EE;border-radius:8px;padding:2px 10px;font-weight:800;font-size:.85rem}
   .vbtn.b{background:var(--orange-lt);color:#B34A00;border-color:#F8C9A3} .vbtn small{font-weight:600;opacity:.75}
   .tmq .numkey{background:#E8F5E9;color:#1B5E20;font-weight:800;border-radius:8px;padding:1px 9px}
+  /* Today (landing) */
+  .tthead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .ttchips{display:flex;gap:8px;flex-wrap:wrap}.ttchips button{background:#fff;color:var(--blue-dk);border:1.5px solid #C9D6E2;border-radius:999px;padding:8px 16px;font-weight:700;min-height:40px}
+  .ttchips button[aria-pressed="true"]{background:var(--blue-dk);color:#fff;border-color:var(--blue-dk)}
+  .ttgrid{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}.ttcol{display:flex;flex-direction:column;gap:16px;min-width:0;flex:999 1 560px}.ttcol.ttside{flex:1 1 300px}
+  .ttgrid .card,.ttcol .card{margin:0}.ttfocus{border:2px solid var(--orange)}
+  .ttbar{display:inline-block;width:90px;height:8px;background:#EAF4FB;border-radius:99px;overflow:hidden;vertical-align:middle}.ttbar i{display:block;height:100%;background:var(--blue)}
+  .ttsidebar .ttbar,.ttside .ttbar{width:100%;margin-top:5px}
+  .ttq{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.ttq:last-of-type{border-bottom:none}
+  .ttpct{font-size:1.35rem;text-align:right;line-height:1.1}.ttpct small{display:block;font-size:.72rem;color:var(--muted);font-weight:600}
+  .ttpct.lo{color:var(--bad)}.ttpct.mid{color:#B36B00}.ttpct.hi{color:var(--good)}
+  .ttstu{padding:9px 0;border-bottom:1px solid var(--line)}.ttstu:last-of-type{border-bottom:none}.ttwhy{color:#A84500;font-weight:600;font-size:.9rem}
+  .ttnext{display:flex;flex-direction:column;gap:12px;margin-top:10px}.ttcd{display:flex;gap:12px;align-items:center;background:var(--blue-dk);color:#fff;border-radius:12px;padding:10px 14px;border-bottom:3px solid var(--orange)}
+  .ttcd b{font-size:2rem;line-height:1}.ttcd small{opacity:.9}.ttdate{background:#FFF1E6;color:#A84500;border-radius:8px;padding:3px 8px;font-weight:800;font-size:.85rem;white-space:nowrap}
   .pgchip{display:inline-block;border-radius:99px;padding:3px 11px;font-weight:800;font-size:.88rem}
   .pgchip.ok{background:#E8F5E9;color:#1B5E20} .pgchip.warn{background:#FFF4D6;color:#7A5200} .pgchip.bad{background:#FDECEC;color:#A61B1B}
   .linkbtn2.on{font-weight:800;text-decoration:underline}
@@ -304,6 +318,7 @@
 <script src="js/progress.js"></script>
 <script src="js/standards.js"></script>
 <script src="js/standards-teacher.js"></script>
+<script src="js/today-teacher.js"></script>
 <script src="js/released-data.js"></script>
 <script src="js/released.js"></script>
 <script>
@@ -312,7 +327,7 @@ const app = document.getElementById("app"), nav = document.getElementById("nav")
 const ss = { get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
              set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} },
              del(k) { try { sessionStorage.removeItem(k); } catch (e) {} } };
-const S = { tok: ss.get("eoc_ttok"), data: null, tab: (() => { try { return localStorage.getItem("eoc_ttab") || "grades"; } catch (e) { return "grades"; } })(), cls: ss.get("eoc_tcls") || "all", insightA: null, bank: null, keySet: "all" };
+const S = { tok: ss.get("eoc_ttok"), data: null, tab: "today" /* the Today dashboard is the landing page every time the site opens */, cls: ss.get("eoc_tcls") || "all", insightA: null, bank: null, keySet: "all" };
 
 // ---------------- LOGIN ----------------
 function showLogin(msg) {
@@ -376,6 +391,7 @@ const qLabel = p => `${setTitle(p.set)} #${p.n}${p.label || ""}`;
 // Four groups across the top (matching the student tabs, plus Setup); each group's pages are sub-tabs underneath.
 function groups() {
   return [
+    { k: "today", l: "🏠 Today", tabs: [["today", "Today"]] },
     { k: "warm", l: "☀️ Warm-Ups", tabs: [["warmups", "Warm-Ups"]] },
     { k: "rv", l: "🎡 In-Class Review", tabs: [["review", "In-Class Review"]] },
     { k: "hw", l: "📝 Homework", tabs: [["grades", "Gradebook"], ["progress", "Progress"], ["standards", "Standards"], ["family", "Family updates"], ["insights", "Insights"], ["schedule", "Due dates"], ["key", "Answer key"], ["export", "Export to Canvas"]] },
@@ -393,7 +409,7 @@ function goTab(t) {
 }
 function render() {
   const gs = groups(), valid = gs.flatMap(g => g.tabs.map(t => t[0])).concat("account");
-  if (!valid.includes(S.tab)) S.tab = "grades";
+  if (!valid.includes(S.tab)) S.tab = "today";
   const cur = gs.find(g => g.tabs.some(t => t[0] === S.tab));
   nav.innerHTML = gs.map(g => `<button class="${cur === g ? "on" : ""}" data-g="${g.k}">${esc(g.l)}</button>`).join("");
   nav.querySelectorAll("[data-g]").forEach(b => b.onclick = () => {
@@ -421,7 +437,7 @@ function render() {
   document.getElementById("mpw").onclick = () => { menu.hidden = true; goTab("account"); };
   document.getElementById("mlo").onclick = logout;
   document.body.classList.toggle("rvpresent", S.tab === "review");
-  ({ warmups: renderWarmups, review: renderReviewTab, grades: renderGrades, progress: renderProgress, standards: renderStandards, family: renderFamily, insights: renderInsights, roster: renderRoster, schedule: renderSchedule, export: renderExport,
+  ({ today: renderToday, warmups: renderWarmups, review: renderReviewTab, grades: renderGrades, progress: renderProgress, standards: renderStandards, family: renderFamily, insights: renderInsights, roster: renderRoster, schedule: renderSchedule, export: renderExport,
      key: renderKey, admin: renderAdmin, account: renderAccount, tmlive: renderTests, tmresults: renderTests, tmgrade: renderTests, tmquestions: renderTests, tmsettings: renderTests })[S.tab]();
 }
 document.addEventListener("click", e => { const m = document.getElementById("acctmenu"); if (m && !m.hidden && !e.target.closest(".hright")) m.hidden = true; });
