@@ -407,7 +407,7 @@ async function showToday() {
   state.me = d;
   const now = new Date(), today = ymdNY(now);
   const real = a => !a.opens || now < new Date(a.opens) ? "upcoming" : now <= new Date(a.due) ? "open" : now <= new Date(a.closes) ? "late" : "closed";
-  const list = [...d.assignments].sort((a, b) => a.sort - b.sort).map(a => ({ ...a, status: real(a) }));   // real dates (the preview student has everything open)
+  const list = [...d.assignments].filter(a => !a.hidden).sort((a, b) => a.sort - b.sort).map(a => ({ ...a, status: real(a) }));   // hidden groups: only the preview student gets them; leave them off Today   // real dates (the preview student has everything open)
   const unfinished = a => !(a.parts && a.done === a.parts);
   // tonight: the open night due soonest; else the next one to open
   const open = list.filter(a => a.status === "open").sort((a, b) => new Date(a.due) - new Date(b.due));
@@ -556,7 +556,7 @@ async function showList() {
     <h1>${onlyEoc ? "EOC Review Homework" : "Homework"}</h1>
     <p class="sub">${onlyEoc ? `Each night is worth 100 points. Questions marked <span class="chip nocalc">No calculator</span> are practice for the first 19 questions of the EOC.`
       : `Each assignment is worth 100 points. Weekly homework opens at the start of the week and is due at the end of the week.`}</p>
-    ${pg ? progressHtml(list, pg, d.is_test) : ""}
+    ${pg ? progressHtml(list.filter(a => !a.hidden && (a.grp || "eoc") === "eoc"), pg, d.is_test) : ""}
     <div class="tools">
       <button class="toolbtn" data-t="hub">📘 Review topics</button>
       <a class="toolbtn" href="help.html" target="_blank" rel="noopener" style="text-decoration:none">❓ How this site works</a>
