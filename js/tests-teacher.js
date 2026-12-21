@@ -20,20 +20,24 @@ async function renderTests() {
   { try { S.tm = tmNorm(await rpc("tm_teacher_tests", { p_token: S.tok })); }
     catch (e) { app.innerHTML = `<h1>Tests</h1><div class="card"><b>Tests aren't set up yet.</b> <span class="mutedtxt">${esc(e.message)}</span></div>`; return; } }
   if (!S.tm.length) { app.innerHTML = `<h1>Tests</h1><div class="card mutedtxt">No tests yet.</div>`; return; }
+  if (S.tmGrid !== false) return tmGridPage();          // unit tiles first; picking a test opens it
   if (!S.tmT) try { S.tmT = localStorage.getItem("eoc_tmT"); } catch (e) {}
   const t = S.tm.find(x => x.id === S.tmT) || S.tm.find(x => !/^PRACTICE/.test(x.title)) || S.tm[0]; S.tmT = t.id;
   S.tmSub = S.tab.slice(2);
     if (!S.tmSec || (S.tmSec !== "all" && !t.windows.some(w => w.section === S.tmSec))) S.tmSec = (t.windows.find(w => w.is_open) || t.windows[0] || {}).section;
   app.innerHTML = `
-    ${S.tm.length > 1 ? `<div class="row" style="margin-bottom:10px"><span class="rlab">Test</span><select id="tmpick" style="max-width:100%">${S.tm.map(x => `<option value="${esc(x.id)}" ${x.id === t.id ? "selected" : ""}>${esc(x.title)}</option>`).join("")}</select></div>` : ""}
+    <div class="row" style="justify-content:space-between;margin-bottom:8px"><a href="#" id="tmback" style="font-weight:700">← All tests</a>
+      ${(() => { const m = tmMeta(t), pair = m.unit && m.kind !== "other" ? tmPick(m.term, m.unit, m.kind === "test" ? "retest" : "test") : null;
+        return pair ? `<a href="#" id="tmpair" data-id="${esc(pair.id)}" style="font-weight:700">Switch to the ${m.kind === "test" ? "retest" : "unit test"} →</a>` : ""; })()}</div>
     <div class="row" style="justify-content:space-between;align-items:flex-start;margin-bottom:12px"><div><h1 style="margin-bottom:2px">${esc(t.title)}</h1>
       <span class="mutedtxt">${t.frq ? `${t.questions - t.frq} multiple choice + ${t.frq} free-response parts` : `${t.questions} questions`}${t.removed ? ` (${t.removed} removed)` : ""} · ${fmtN(t.possible)} points · ${t.minutes} min${t.allow_back ? "" : " · no going back"}${tmCalcNote(t)}
         <span title="Students take tests on the 📋 Tests tab of the student site (…/test.html) in full screen. Leaving full screen or switching tabs pauses their test until you unlock it. Scores stay hidden until you release them." style="cursor:help"> · ⓘ how it works</span></span></div>
       <div class="row" style="gap:6px">${(t.versions || []).length > 1 ? `<select id="tmprevv" aria-label="Version to try" style="width:auto">${t.versions.map(v => `<option value="${esc(v)}" ${S.tmPrevV === v ? "selected" : ""}>Version ${esc(v)}${v === "B" ? " (scaffolded)" : ""}</option>`).join("")}</select>` : ""}
         <button class="btn alt" id="tmprev">👁 Try it as your test student</button></div></div>
     <div id="tmbody"></div>`;
-  const pk = document.getElementById("tmpick");
-  if (pk) pk.onchange = () => { S.tmT = pk.value; try { localStorage.setItem("eoc_tmT", pk.value); } catch (e) {} clearInterval(S.tmTimer); renderTests(); };
+  document.getElementById("tmback").onclick = e => { e.preventDefault(); clearInterval(S.tmTimer); S.tmGrid = true; renderTests(); };
+  const pr = document.getElementById("tmpair");
+  if (pr) pr.onclick = e => { e.preventDefault(); clearInterval(S.tmTimer); S.tmT = pr.dataset.id; try { localStorage.setItem("eoc_tmT", S.tmT); } catch (x) {} S.tmSec = null; renderTests(); };
   document.getElementById("tmprev").onclick = async () => {
     try { const r = await rpc("t_preview", { p_token: S.tok, p_reset: false });
       const pv = document.getElementById("tmprevv");
@@ -45,6 +49,60 @@ async function renderTests() {
   return ({ live: tmLive, results: tmResults, grade: tmGrade, questions: tmQuestions, settings: tmSettings })[S.tmSub](t);
 }
 const fmtN = x => (Math.round(Number(x) * 100) / 100).toString();
+
+// ---- Unit tiles: one per unit (1-8), unit test and retest side by side; live tests pinned on top
+const TM_UNITS = ["One-Variable Statistics", "Linear Equations & Inequalities", "Linear Graphs & Systems", "Two-Variable Statistics",
+                  "Functions", "Exponential Functions", "Introduction to Quadratic Functions", "Quadratic Equations"];
+// unit / type / semester: saved on the test (tests-units.sql); until then read from the title
+function tmMeta(t) {
+  const u = t.unit ?? (+((t.title.match(/unit\s*(\d+)/i) || [])[1]) || null);
+  const kind = t.kind || (/practice|demo|fake/i.test(t.title) ? "other" : /re-?test/i.test(t.title) ? "retest" : u ? "test" : "other");
+  const term = t.term || (t.created_at && new Date(t.created_at) >= new Date("2027-01-20") ? "Spring 2027" : "Fall 2026");
+  return { unit: kind === "other" ? null : u, kind, term };
+}
+// the test in this slot (newest first, since tm_teacher_tests is newest first)
+const tmPick = (term, unit, kind) => S.tm.find(t => { const m = tmMeta(t); return m.term === term && m.unit === unit && m.kind === kind; });
+function tmGridPage() {
+  document.getElementById("subnav").hidden = true;
+  const terms = [...new Set(S.tm.map(t => tmMeta(t).term))].sort((a, b) => (+a.slice(-4) - +b.slice(-4)) || (a < b ? 1 : -1));
+  if (!S.tmTerm || !terms.includes(S.tmTerm)) S.tmTerm = terms[terms.length - 1];
+  const inTerm = S.tm.filter(t => tmMeta(t).term === S.tmTerm);
+  const slotIds = new Set(), live = [];
+  for (const t of inTerm) for (const w of t.windows) if (w.is_open) live.push({ t, w });
+  const sub = t => t.windows.reduce((n, w) => n + w.submitted, 0);
+  const btn = (t, label) => {
+    if (!t) return `<button type="button" class="tmslot none" disabled><b>${label}</b><span>Not on the site yet</span></button>`;
+    slotIds.add(t.id);
+    const isLive = t.windows.some(w => w.is_open), tg = +t.to_grade || 0, n = sub(t), of = t.windows.reduce((k, w) => k + w.students, 0);
+    const st = isLive ? `<span class="lv">● Live now</span>` : tg ? `<span class="tg">${n} submitted · ${tg} to grade</span>` : `<span>${n ? `${n}${of ? ` / ${of}` : ""} submitted` : "Not given yet"}</span>`;
+    return `<button type="button" class="tmslot ${isLive ? "live" : tg ? "grade" : ""}" data-open="${esc(t.id)}" title="${esc(t.title)}"><b>${label}</b>${st}</button>`;
+  };
+  const tiles = TM_UNITS.map((name, i) => {
+    const u = i + 1, a = tmPick(S.tmTerm, u, "test"), b = tmPick(S.tmTerm, u, "retest");
+    const hot = [a, b].some(t => t && t.windows.some(w => w.is_open)), tg = [a, b].reduce((n, t) => n + (t ? +t.to_grade || 0 : 0), 0);
+    return `<article class="tmtile ${hot ? "hot" : ""}"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px">
+        <div><div class="tmu">UNIT ${u}</div><h2>${esc(name)}</h2></div>${tg ? `<span class="tmbadge">${tg} to grade</span>` : ""}</div>
+      <div class="tmslots">${btn(a, "Unit test")}${btn(b, "Retest")}</div></article>`;
+  }).join("");
+  const others = inTerm.filter(t => !slotIds.has(t.id));
+  app.innerHTML = `
+    <div class="row" style="justify-content:space-between;align-items:flex-end;margin-bottom:12px"><div><h1 style="margin:0">Tests</h1>
+      <div class="mutedtxt">Pick a unit, then the unit test or the retest.</div></div>
+      ${terms.length > 1 ? `<div class="row" style="gap:8px"><span class="mutedtxt" style="font-weight:600">Semester:</span>${terms.map(x => `<button type="button" class="tmterm" data-term="${esc(x)}" aria-pressed="${x === S.tmTerm}">${esc(x)}</button>`).join("")}</div>` : ""}</div>
+    ${live.length ? `<div class="tmlivebar">${live.map(({ t, w }) => `<div class="row" style="gap:14px;flex-wrap:wrap"><span class="tmlivepill">LIVE NOW</span>
+        <span style="flex:1 1 280px;min-width:0"><b style="font-size:1.1rem">${esc(t.title)}</b> · ${esc(w.label)} · ${w.started} of ${w.students} started, ${w.submitted} submitted</span>
+        <button class="btn alt" data-open="${esc(t.id)}" data-sec="${esc(w.section)}">Open Live view</button></div>`).join("")}</div>` : ""}
+    <div class="tmgrid">${tiles}</div>
+    ${others.length ? `<div class="card" style="margin-top:16px"><h2 style="margin:0 0 10px;font-size:1.05rem">Other tests</h2><div class="row" style="gap:10px">
+      ${others.map(t => `<button type="button" class="btn alt" data-open="${esc(t.id)}">${esc(t.title)}${t.windows.some(w => w.is_open) ? " · 🟢 live" : ""}</button>`).join("")}</div>
+      <p class="mutedtxt" style="margin:10px 0 0">Practice and demo tests, extra copies, and anything without a unit. Give a test a unit and type on its Settings tab to put it on a tile.</p></div>` : ""}`;
+  app.querySelectorAll("[data-open]").forEach(b => b.onclick = () => {
+    S.tmT = b.dataset.open; try { localStorage.setItem("eoc_tmT", S.tmT); } catch (e) {}
+    S.tmSec = b.dataset.sec || null; S.tmGrid = false;
+    goTab(b.dataset.sec ? "tmlive" : (/^tm/.test(S.tab) ? S.tab : "tmlive"));
+  });
+  app.querySelectorAll("[data-term]").forEach(b => b.onclick = () => { S.tmTerm = b.dataset.term; tmGridPage(); });
+}
 async function tmReloadTests() { try { S.tm = tmNorm(await rpc("tm_teacher_tests", { p_token: S.tok })); } catch (e) { tmAlert(e.message); } }
 async function tmWin(t, sec, action, value) {
   try { await rpc("tm_teacher_window", { p_token: S.tok, p_test: t.id, p_class: +sec, p_action: action, p_value: value ?? null }); await tmReloadTests(); renderTests(); }
@@ -790,6 +848,11 @@ function tmCalcNote(t) {
 function tmSettings(t) {
   document.getElementById("tmbody").innerHTML = `<div class="card" style="max-width:560px">
     <label style="display:block;margin-bottom:10px"><b>Title</b><br><input id="st_title" type="text" value="${esc(t.title)}" style="width:100%"></label>
+    ${(() => { const m = tmMeta(t); return `<div class="row" style="gap:12px;margin-bottom:10px;align-items:flex-end">
+      <label><b>Unit</b><br><select id="st_unit" style="width:auto"><option value="">None</option>${TM_UNITS.map((n, i) => `<option value="${i + 1}" ${m.unit === i + 1 ? "selected" : ""}>Unit ${i + 1}: ${esc(n)}</option>`).join("")}</select></label>
+      <label><b>Type</b><br><select id="st_kind" style="width:auto">${[["test", "Unit test"], ["retest", "Retest"], ["other", "Other (practice, demo…)"]].map(([k, l]) => `<option value="${k}" ${m.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label><b>Semester</b><br><select id="st_term" style="width:auto">${["Fall 2026", "Spring 2027", "Fall 2027", "Spring 2028"].map(x => `<option ${m.term === x ? "selected" : ""}>${x}</option>`).join("")}</select></label></div>
+      <p class="mutedtxt" style="margin:-4px 0 12px">Puts the test on the right tile on the Tests page.</p>`; })()}
     <label style="display:block;margin-bottom:10px"><b>Time limit (minutes)</b><br><input id="st_min" type="number" min="1" max="300" value="${t.minutes}" style="width:100px"> <span class="mutedtxt">A class can have its own time on the Live tab.</span></label>
     ${(t.parts || 1) > 1 ? `<div style="margin:8px 0"><b>Desmos calculator</b> <span class="mutedtxt">(by section)</span>${[...Array(t.parts).keys()].map(k => k + 1).map(p =>
       `<label style="display:flex;gap:8px;align-items:center;margin:6px 0 0 4px"><input type="checkbox" data-calcpart="${p}" ${tmCalcOn(t, p) ? "checked" : ""}> Section ${ROMAN_T[p]}: calculator active</label>`).join("")}</div>` : ""}
@@ -803,5 +866,10 @@ function tmSettings(t) {
       allow_back: v("st_allow_back").checked, shuffle_questions: v("st_shuffle_questions").checked, shuffle_choices: v("st_shuffle_choices").checked,
       ...((t.parts || 1) > 1 ? { calc_parts: [...document.querySelectorAll("[data-calcpart]")].filter(b => b.checked).map(b => +b.dataset.calcpart) }
                              : { calculator: v("st_calculator").checked, calc_parts: null }) } });
+      const m = tmMeta(t), nu = v("st_unit").value ? +v("st_unit").value : null, nk = v("st_kind").value, nt = v("st_term").value;
+      if (nu !== m.unit || nk !== m.kind || nt !== m.term) {
+        try { await rpc("tm_teacher_test_meta", { p_token: S.tok, p_test: t.id, p_unit: nk === "other" ? null : nu, p_kind: nk, p_term: nt }); }
+        catch (e) { tmAlert(/function|does not exist|schema cache/i.test(e.message) ? "Settings saved, but the unit and type need the tests-units.sql update first." : e.message); }
+      }
       await tmReloadTests(); tmAlert("Settings saved.", true); renderTests(); } catch (e) { tmAlert(e.message); } };
 }
