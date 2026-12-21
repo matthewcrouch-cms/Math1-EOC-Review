@@ -22,6 +22,8 @@ create table if not exists tm_tests (
   shuffle_choices  boolean not null default true,
   created_at       timestamptz not null default now()
 );
+-- Desmos per section: null = every section follows `calculator`; otherwise the section numbers that get Desmos (e.g. {1})
+alter table tm_tests add column if not exists calc_parts int[];
 
 create table if not exists tm_questions (
   id          text primary key,
@@ -236,7 +238,7 @@ end $$;
 -- What the student's screen needs. Questions only while the attempt is live; never answers.
 create or replace function tm_state(p_token text, p_test text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare s students := _student(p_token); a tm_attempts; t tm_tests; qs jsonb; np int; later int;
+declare s students := _student(p_token); a tm_attempts; t tm_tests; qs jsonb; np int; later int; later_frq boolean;
 begin
   a := tm__attempt_for(s, p_test);
   select * into t from tm_tests where id = p_test;
@@ -251,12 +253,14 @@ begin
       from jsonb_array_elements_text(a.qorder->'q') with ordinality as k(qid, o)
       join tm_questions q on q.id = k.qid
      where q.part = a.part and not q.removed;
-    select count(*) into later from jsonb_array_elements_text(a.qorder->'q') k(qid) join tm_questions q on q.id = k.qid where q.part > a.part and not q.removed;
+    select count(*), coalesce(bool_and(q.kind = 'frq'), false) into later, later_frq
+      from jsonb_array_elements_text(a.qorder->'q') k(qid) join tm_questions q on q.id = k.qid where q.part > a.part and not q.removed;
   end if;
   np := tm__parts(a.id);
   return jsonb_build_object('title', t.title, 'status', a.status, 'now', now(), 'deadline', a.deadline,
-    'allow_back', t.allow_back, 'calculator', t.calculator, 'pauses', a.pauses,
-    'part', a.part, 'parts', np, 'later_count', coalesce(later, 0),
+    'allow_back', t.allow_back, 'calculator', case when t.calc_parts is null then t.calculator else a.part = any(t.calc_parts) end,
+    'next_calculator', case when t.calc_parts is null then t.calculator else (a.part + 1) = any(t.calc_parts) end, 'pauses', a.pauses,
+    'part', a.part, 'parts', np, 'later_count', coalesce(later, 0), 'later_frq', coalesce(later_frq, false),
     'answers', case when a.status <> 'submitted' then
       (select coalesce(jsonb_object_agg(e.key, e.value), '{}') from jsonb_each(a.answers) e join tm_questions q on q.id = e.key where q.part = a.part) end,
     'questions', qs);
@@ -414,7 +418,8 @@ language plpgsql security definer set search_path = public as $$
 declare t int := tm__tid(p_token);
 begin
   return coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'title', x.title, 'minutes', x.minutes,
-      'allow_back', x.allow_back, 'calculator', x.calculator, 'shuffle_questions', x.shuffle_questions, 'shuffle_choices', x.shuffle_choices,
+      'allow_back', x.allow_back, 'calculator', x.calculator, 'calc_parts', to_jsonb(x.calc_parts), 'shuffle_questions', x.shuffle_questions, 'shuffle_choices', x.shuffle_choices,
+      'parts', (select coalesce(max(q.part), 1) from tm_questions q where q.test_id = x.id and not q.removed),
       'questions', (select count(*) from tm_questions q where q.test_id = x.id and q.version = 'A' and not q.removed),
       'removed', (select count(*) from tm_questions q where q.test_id = x.id and q.removed),
       'frq', (select count(*) from tm_questions q where q.test_id = x.id and q.kind = 'frq' and q.version = 'A' and not q.removed),
@@ -668,6 +673,9 @@ begin
     minutes = coalesce((p_settings->>'minutes')::int, minutes),
     allow_back = coalesce((p_settings->>'allow_back')::boolean, allow_back),
     calculator = coalesce((p_settings->>'calculator')::boolean, calculator),
+    calc_parts = case when p_settings ? 'calc_parts' then
+                   (select array_agg(v::int order by v::int) from jsonb_array_elements_text(case when jsonb_typeof(p_settings->'calc_parts') = 'array' then p_settings->'calc_parts' end) v)
+                 else calc_parts end,
     shuffle_questions = coalesce((p_settings->>'shuffle_questions')::boolean, shuffle_questions),
     shuffle_choices = coalesce((p_settings->>'shuffle_choices')::boolean, shuffle_choices),
     title = coalesce(nullif(p_settings->>'title', ''), title)

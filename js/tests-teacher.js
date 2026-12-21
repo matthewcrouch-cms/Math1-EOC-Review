@@ -27,7 +27,7 @@ async function renderTests() {
   app.innerHTML = `
     ${S.tm.length > 1 ? `<div class="row" style="margin-bottom:10px"><span class="rlab">Test</span><select id="tmpick" style="max-width:100%">${S.tm.map(x => `<option value="${esc(x.id)}" ${x.id === t.id ? "selected" : ""}>${esc(x.title)}</option>`).join("")}</select></div>` : ""}
     <div class="row" style="justify-content:space-between;align-items:flex-start;margin-bottom:12px"><div><h1 style="margin-bottom:2px">${esc(t.title)}</h1>
-      <span class="mutedtxt">${t.frq ? `${t.questions - t.frq} multiple choice + ${t.frq} free-response parts` : `${t.questions} questions`}${t.removed ? ` (${t.removed} removed)` : ""} · ${fmtN(t.possible)} points · ${t.minutes} min${t.allow_back ? "" : " · no going back"}${t.calculator ? " · Desmos on" : ""}
+      <span class="mutedtxt">${t.frq ? `${t.questions - t.frq} multiple choice + ${t.frq} free-response parts` : `${t.questions} questions`}${t.removed ? ` (${t.removed} removed)` : ""} · ${fmtN(t.possible)} points · ${t.minutes} min${t.allow_back ? "" : " · no going back"}${tmCalcNote(t)}
         <span title="Students take tests on the 📋 Tests tab of the student site (…/test.html) in full screen. Leaving full screen or switching tabs pauses their test until you unlock it. Scores stay hidden until you release them." style="cursor:help"> · ⓘ how it works</span></span></div>
       <div class="row" style="gap:6px">${(t.versions || []).length > 1 ? `<select id="tmprevv" aria-label="Version to try" style="width:auto">${t.versions.map(v => `<option value="${esc(v)}" ${S.tmPrevV === v ? "selected" : ""}>Version ${esc(v)}${v === "B" ? " (scaffolded)" : ""}</option>`).join("")}</select>` : ""}
         <button class="btn alt" id="tmprev">👁 Try it as your test student</button></div></div>
@@ -779,17 +779,29 @@ function tmEditCard(t, q, Q, edit, reload) {
 }
 
 // ---- Settings
+const ROMAN_T = ["", "I", "II", "III", "IV", "V"];
+// Desmos by section: calc_parts null = every section follows `calculator`
+function tmCalcOn(t, part) { return Array.isArray(t.calc_parts) ? t.calc_parts.includes(part) : !!t.calculator; }
+function tmCalcNote(t) {
+  if (!Array.isArray(t.calc_parts) || (t.parts || 1) < 2) return t.calculator ? " · Desmos on" : "";
+  const on = [...Array(t.parts).keys()].map(k => k + 1).filter(p => tmCalcOn(t, p));
+  return on.length ? ` · Desmos in Section ${on.map(p => ROMAN_T[p]).join(", ")}` : "";
+}
 function tmSettings(t) {
   document.getElementById("tmbody").innerHTML = `<div class="card" style="max-width:560px">
     <label style="display:block;margin-bottom:10px"><b>Title</b><br><input id="st_title" type="text" value="${esc(t.title)}" style="width:100%"></label>
     <label style="display:block;margin-bottom:10px"><b>Time limit (minutes)</b><br><input id="st_min" type="number" min="1" max="300" value="${t.minutes}" style="width:100px"> <span class="mutedtxt">A class can have its own time on the Live tab.</span></label>
-    ${[["allow_back", "Students can go back to earlier questions"], ["calculator", "Desmos calculator available"], ["shuffle_questions", "Shuffle question order for each student (questions that share a table or graph stay together)"], ["shuffle_choices", "Shuffle answer-choice order for each student"]]
+    ${(t.parts || 1) > 1 ? `<div style="margin:8px 0"><b>Desmos calculator</b> <span class="mutedtxt">(by section)</span>${[...Array(t.parts).keys()].map(k => k + 1).map(p =>
+      `<label style="display:flex;gap:8px;align-items:center;margin:6px 0 0 4px"><input type="checkbox" data-calcpart="${p}" ${tmCalcOn(t, p) ? "checked" : ""}> Section ${ROMAN_T[p]}: calculator active</label>`).join("")}</div>` : ""}
+    ${[["allow_back", "Students can go back to earlier questions"], ...((t.parts || 1) > 1 ? [] : [["calculator", "Desmos calculator available"]]), ["shuffle_questions", "Shuffle question order for each student (questions that share a table or graph stay together)"], ["shuffle_choices", "Shuffle answer-choice order for each student"]]
       .map(([k, l]) => `<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="st_${k}" ${t[k] ? "checked" : ""}> ${l}</label>`).join("")}
     <p class="mutedtxt">Changes apply to students who start after you save. Anyone already in the test keeps their order and time.</p>
     <button class="btn" id="st_save">Save settings</button></div>`;
   document.getElementById("st_save").onclick = async () => {
     const v = id => document.getElementById(id);
     try { await rpc("tm_teacher_settings", { p_token: S.tok, p_test: t.id, p_settings: { title: v("st_title").value, minutes: +v("st_min").value,
-      allow_back: v("st_allow_back").checked, calculator: v("st_calculator").checked, shuffle_questions: v("st_shuffle_questions").checked, shuffle_choices: v("st_shuffle_choices").checked } });
+      allow_back: v("st_allow_back").checked, shuffle_questions: v("st_shuffle_questions").checked, shuffle_choices: v("st_shuffle_choices").checked,
+      ...((t.parts || 1) > 1 ? { calc_parts: [...document.querySelectorAll("[data-calcpart]")].filter(b => b.checked).map(b => +b.dataset.calcpart) }
+                             : { calculator: v("st_calculator").checked, calc_parts: null }) } });
       await tmReloadTests(); tmAlert("Settings saved.", true); renderTests(); } catch (e) { tmAlert(e.message); } };
 }
