@@ -39,8 +39,8 @@ begin
   if p_teacher = a.id then raise exception 'That''s already your test.'; end if;
   if not exists (select 1 from teachers where id = p_teacher and active) then raise exception 'Teacher not found.'; end if;
   existed := exists (select 1 from tm_tests where id = nid);
-  insert into tm_tests(id, teacher_id, title, minutes, allow_back, calculator, shuffle_questions, shuffle_choices)
-    values (nid, p_teacher, src.title, src.minutes, src.allow_back, src.calculator, src.shuffle_questions, src.shuffle_choices)
+  insert into tm_tests(id, teacher_id, title, minutes, allow_back, calculator, calc_parts, shuffle_questions, shuffle_choices)
+    values (nid, p_teacher, src.title, src.minutes, src.allow_back, src.calculator, src.calc_parts, src.shuffle_questions, src.shuffle_choices)
     on conflict (id) do nothing;
   insert into tm_questions(id, test_id, version, sort, grp, kind, context, prompt, choices, fixed_choices, answer, points, suffix, spec, part, label, removed)
     select q.id || '-t' || p_teacher, nid, q.version, q.sort, q.grp, q.kind, q.context, q.prompt, q.choices, q.fixed_choices, q.answer, q.points,
